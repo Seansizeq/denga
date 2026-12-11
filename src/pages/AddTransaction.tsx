@@ -18,11 +18,11 @@ import {
 } from '../utils/transactionAccount';
 import { SUPPORTED_CURRENCIES } from '../utils/currency';
 import {
+  formatAmountForInput,
   formatDenominationAmount,
   isCryptoDenomination,
   isFiatDenomination,
   normalizeDenomination,
-  roundForDenomination,
   denominationPrecision,
   type Denomination,
 } from '../utils/denomination';
@@ -103,7 +103,8 @@ const AddTransaction: React.FC = () => {
   })();
 
   const [amount, setAmount] = useState(() => {
-    if (editingTransaction) return String(editingTransaction.amount);
+    if (editingTransaction)
+      return formatAmountForInput(editingTransaction.amount, normalizeDenomination(editingTransaction.currency));
     if (prefillAmountRaw) {
       const parsed = Number(prefillAmountRaw.replace(',', '.'));
       if (Number.isFinite(parsed) && parsed > 0) return String(parsed);
@@ -300,9 +301,13 @@ const AddTransaction: React.FC = () => {
   const [transferToAccountKey, setTransferToAccountKey] = useState(() => editingTransaction?.toAccountKey ?? '');
   const [transferToAmount, setTransferToAmount] = useState(() => {
     if (editingTransaction?.transferToAmount && editingTransaction.transferToAmount > 0) {
-      return String(editingTransaction.transferToAmount);
+      return formatAmountForInput(
+        editingTransaction.transferToAmount,
+        normalizeDenomination(editingTransaction.transferToCurrency ?? editingTransaction.currency),
+      );
     }
-    if (editingTransaction?.type === 'transfer') return String(editingTransaction.amount);
+    if (editingTransaction?.type === 'transfer')
+      return formatAmountForInput(editingTransaction.amount, normalizeDenomination(editingTransaction.currency));
     return '';
   });
   // True once the user edits the destination amount by hand, so a suggested
@@ -381,7 +386,7 @@ const AddTransaction: React.FC = () => {
     const tx = transactions.find((x) => x.id === editId);
     if (!tx) return;
     hydratedEditRef.current = editId;
-    setAmount(String(tx.amount));
+    setAmount(formatAmountForInput(tx.amount, normalizeDenomination(tx.currency)));
     setCurrency(normalizeDenomination(tx.currency));
     setType(tx.type);
     setDate(localDayOf(tx.date) ?? tx.date.slice(0, 10));
@@ -391,9 +396,12 @@ const AddTransaction: React.FC = () => {
     setTransferToAccountKey(tx.toAccountKey ?? '');
     setTransferToAmount(
       tx.transferToAmount && tx.transferToAmount > 0
-        ? String(tx.transferToAmount)
+        ? formatAmountForInput(
+            tx.transferToAmount,
+            normalizeDenomination(tx.transferToCurrency ?? tx.currency),
+          )
         : tx.type === 'transfer'
-          ? String(tx.amount)
+          ? formatAmountForInput(tx.amount, normalizeDenomination(tx.currency))
           : ''
     );
     // An existing transfer already carries the figure that actually landed.
@@ -444,7 +452,7 @@ const AddTransaction: React.FC = () => {
       return;
     }
     setTransferToAmount(
-      String(roundForDenomination(parsedAmount * transferSuggestedRate, transferToDenomination)),
+      formatAmountForInput(parsedAmount * transferSuggestedRate, transferToDenomination),
     );
   }, [
     type,

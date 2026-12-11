@@ -4,9 +4,11 @@ import { useTranslation } from '../../i18n/LanguageContext';
 import { AccountIconGlyph, type AccountIconKey } from '../../utils/accountIcons';
 import {
   DENOMINATIONS,
+  formatAmountForInput,
   formatDenominationAmount,
   isCryptoDenomination,
   normalizeDenomination,
+  roundForDenomination,
   type Denomination,
 } from '../../utils/denomination';
 import { AccountRowAvatar } from './AccountRowAvatar';
@@ -186,7 +188,11 @@ const AccountEditSheet: React.FC<AccountEditSheetProps> = ({
 }) => {
   const { t, locale } = useTranslation();
   const [name, setName] = useState(() => initial.name);
-  const [amount, setAmount] = useState(() => String(initial.primaryAmount));
+  // Поле показує залишок округленим до копійок (чи до знаків монети), а не
+  // таким, як він лежить у базі: там навмисно девʼять знаків.
+  const [amount, setAmount] = useState(() =>
+    formatAmountForInput(initial.primaryAmount, normalizeDenomination(initial.primaryCurrency)),
+  );
   // Баланс, від якого редагуємо. Після відмови «рахунок рухався» стає тим, що
   // зараз на сервері: друге збереження — уже свідоме, з новим числом перед очима.
   const [baseAmount, setBaseAmount] = useState(() => initial.primaryAmount);
@@ -225,6 +231,15 @@ const AccountEditSheet: React.FC<AccountEditSheetProps> = ({
     [currency],
   );
 
+  /**
+   * Чи баланс лишили таким, яким він стояв у полі. Поле показує залишок
+   * округленим, тож і порівнювати треба з округленим: інакше збереження однієї
+   * назви бачило «1233.32 замість 1233.3234234324» і писало корекцію на хвіст,
+   * якого людина навіть не бачила.
+   */
+  const balanceUntouched = (entered: number) =>
+    entered === roundForDenomination(baseAmount, normalizeDenomination(initial.primaryCurrency));
+
   const handleSave = async () => {
     const n = parseMoney(amount);
     if (!name.trim() || n === null) return;
@@ -255,7 +270,7 @@ const AccountEditSheet: React.FC<AccountEditSheetProps> = ({
           iconTone,
           fundingAccountKey: isCreateMode && section === 'debt' && n > 0 ? fundingAccountKey : '',
         },
-        { changed: isCreateMode || n !== baseAmount, expected: baseAmount },
+        { changed: isCreateMode || !balanceUntouched(n), expected: baseAmount },
       );
       onClose();
     } catch (e) {

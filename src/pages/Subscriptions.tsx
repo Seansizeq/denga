@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Pencil, Plus, Repeat } from 'lucide-react';
 import { formatCurrency, type PlannerCurrency } from '../utils/formatters';
+import { formatAmountForInput } from '../utils/denomination';
 import { localIsoDate } from '../utils/dateRanges';
 import { useTranslation } from '../i18n/LanguageContext';
 import { useCategoryCatalog } from '../hooks/useCategoryCatalog';
@@ -332,7 +333,7 @@ const Subscriptions: React.FC = () => {
     setEditingId(sub.id);
     setIsFormOpen(true);
     setName(sub.name);
-    setAmount(String(sub.amount));
+    setAmount(formatAmountForInput(sub.amount, normalizeSubCurrency(sub.currency)));
     setCurrency(normalizeSubCurrency(sub.currency));
     setCategoryId(normalizeCategoryId(sub.categoryId));
     setCycle(sub.cycle);

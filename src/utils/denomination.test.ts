@@ -3,6 +3,7 @@ import type { FxRatesPayload } from './currency';
 import {
   convertDenomination,
   denominationRate,
+  formatAmountForInput,
   isCryptoDenomination,
   normalizeDenomination,
   roundForDenomination,
@@ -90,5 +91,33 @@ describe('roundForDenomination', () => {
 
   it('rounds fiat to cents', () => {
     expect(roundForDenomination(190.456, 'PLN')).toBe(190.46);
+  });
+});
+
+describe('formatAmountForInput', () => {
+  it('cuts the stored nine-decimal tail down to money', () => {
+    expect(formatAmountForInput(1233.3234234324, 'UAH')).toBe('1233.32');
+    expect(formatAmountForInput(5983.800000001, 'PLN')).toBe('5983.8');
+  });
+
+  it('drops trailing zeros but keeps whole numbers whole', () => {
+    expect(formatAmountForInput(1000, 'UAH')).toBe('1000');
+    expect(formatAmountForInput(1233.5, 'UAH')).toBe('1233.5');
+    expect(formatAmountForInput(0, 'UAH')).toBe('0');
+  });
+
+  it('never shows a minus zero for dust below a cent', () => {
+    expect(formatAmountForInput(-0.0000001, 'UAH')).toBe('0');
+  });
+
+  it('keeps a small crypto position readable instead of exponential', () => {
+    expect(formatAmountForInput(0.000000123456, 'BTC')).toBe('0.00000012');
+    expect(formatAmountForInput(1.234567891, 'ETH')).toBe('1.234568');
+    expect(formatAmountForInput(12.3456, 'USDT')).toBe('12.35');
+  });
+
+  it('gives an empty field for a number that is not one', () => {
+    expect(formatAmountForInput(Number.NaN, 'UAH')).toBe('');
+    expect(formatAmountForInput(Number.POSITIVE_INFINITY, 'UAH')).toBe('');
   });
 });

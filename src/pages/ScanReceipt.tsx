@@ -12,7 +12,12 @@ import { scanReceipt, type ScanReceiptError, type ScannedReceipt } from '../api/
 import { formatCurrency } from '../utils/formatters';
 import { usePaymentAccountOptions } from '../hooks/usePaymentAccountOptions';
 import { useDenominationRates } from '../hooks/useDenominationRates';
-import { formatDenominationAmount, normalizeDenomination, type Denomination } from '../utils/denomination';
+import {
+  formatAmountForInput,
+  formatDenominationAmount,
+  normalizeDenomination,
+  type Denomination,
+} from '../utils/denomination';
 import styles from './ScanReceipt.module.css';
 
 type ViewState = 'idle' | 'loading' | 'result' | 'review' | 'error';
@@ -176,7 +181,7 @@ const ScanReceipt: React.FC = () => {
       return;
     }
     setDraftShop(receipt.shop ?? '');
-    setDraftTotal(receipt.total != null && receipt.total > 0 ? String(receipt.total) : '');
+    setDraftTotal(receipt.total != null && receipt.total > 0 ? formatAmountForInput(receipt.total) : '');
     setDraftDate(receipt.date ?? '');
     setDraftNote('');
   }, [receipt]);

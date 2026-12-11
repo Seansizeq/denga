@@ -119,3 +119,21 @@ export const roundForDenomination = (amount: number, denomination: Denomination)
   const factor = 10 ** denominationPrecision(denomination);
   return Math.round(amount * factor) / factor;
 };
+
+/**
+ * Сума для поля введення: та сама сітка знаків, що й на екранах, але без
+ * локалі — крапка й жодних пробілів, бо це значення ще парситься назад.
+ *
+ * Залишок на рахунку зберігається з девʼятьма знаками навмисно: лише так
+ * застосування операції та її відкат точно обернені (`BALANCE_DECIMALS` на
+ * сервері). Але в полі такий залишок показувався як є — `1233.3234234324`:
+ * людина бачила двійковий пил і здачу від курсу, яких у грошах не буває.
+ */
+export const formatAmountForInput = (amount: number, denomination: Denomination = 'UAH'): string => {
+  if (!Number.isFinite(amount)) return '';
+  // `+ 0` прибирає «-0»: інакше дрібний мінусовий пил давав у полі «-0».
+  const rounded = roundForDenomination(amount, denomination) + 0;
+  const fixed = rounded.toFixed(denominationPrecision(denomination));
+  if (!fixed.includes('.')) return fixed;
+  return fixed.replace(/0+$/, '').replace(/\.$/, '');
+};

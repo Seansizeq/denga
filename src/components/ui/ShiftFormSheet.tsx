@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import FormSheet from './FormSheet';
 import { useTranslation } from '../../i18n/LanguageContext';
 import type { PlannerCurrency } from '../../utils/formatters';
+import { formatAmountForInput } from '../../utils/denomination';
 import { formatHoursMinutes, hoursFromTimeRange } from '../../utils/shiftDuration';
 import styles from './FormSheet.module.css';
 import extra from './ShiftFormSheet.module.css';
@@ -85,7 +86,7 @@ const parseMoney = (raw: string): number => {
   return Number.isFinite(value) && value > 0 ? value : 0;
 };
 
-const moneyToInput = (value: number): string => (value > 0 ? String(value) : '');
+const moneyToInput = (value: number): string => (value > 0 ? formatAmountForInput(value) : '');
 
 /**
  * Чи сума зміни — добуток ставки на години, а не названа окремо. Та сама
@@ -400,7 +401,7 @@ const ShiftFormSheet: React.FC<ShiftFormSheetProps> = ({
             inputMode="decimal"
             value={amountInput}
             onChange={(e) => setAmountInput(e.target.value)}
-            placeholder={derivedAmount > 0 ? String(derivedAmount) : '0'}
+            placeholder={derivedAmount > 0 ? formatAmountForInput(derivedAmount) : '0'}
           />
         </label>
       </div>

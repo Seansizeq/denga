@@ -10,6 +10,7 @@ import {
   type GoalCurrency,
   type GoalType,
 } from '../api/client';
+import { formatAmountForInput, normalizeDenomination } from '../utils/denomination';
 import { showAppConfirm } from '../utils/notify';
 import { formatCurrency, formatSignedCurrency } from '../utils/formatters';
 import type { DisplayCurrency } from '../utils/formatters';
@@ -90,8 +91,10 @@ const Goals: React.FC = () => {
     setArchived(g.archived);
     setGoalType(g.type);
     setName(g.name);
-    setTarget(String(g.targetAmount));
-    setBaseline(g.baselineAmount > 0 ? String(g.baselineAmount) : '');
+    setTarget(formatAmountForInput(g.targetAmount, normalizeDenomination(g.currency)));
+    setBaseline(
+      g.baselineAmount > 0 ? formatAmountForInput(g.baselineAmount, normalizeDenomination(g.currency)) : '',
+    );
     setCurrency(g.currency);
     setDeadline(g.deadline ?? '');
     setColor(GOAL_COLOR_RE.test(g.color) ? g.color : SWATCHES[0]);
