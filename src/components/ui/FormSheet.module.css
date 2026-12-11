@@ -441,3 +441,22 @@
 .deleteRow:active {
   opacity: 0.85;
 }
+
+/* ---------- Спокійна дія внизу форми: закрити / відкрити рахунок ---------- */
+
+.secondaryRow {
+  width: 100%;
+  border: none;
+  border-radius: var(--radius-lg);
+  background: var(--bg-card-light);
+  color: var(--text-primary);
+  padding: 14px;
+  font-size: 15px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.secondaryRow:active {
+  opacity: 0.85;
+}

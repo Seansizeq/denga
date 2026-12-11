@@ -19,6 +19,38 @@ const transfer = (over = {}) => ({
   ...over,
 });
 
+describe('transfers and a closed account', () => {
+  const accounts = accountsMap([
+    { accountKey: 'card', primaryCurrency: 'UAH' },
+    { accountKey: 'old_card', primaryCurrency: 'UAH', closedAt: '2026-11-09T10:00:00.000Z' },
+  ]);
+
+  const between = (from, to) =>
+    validateTransferPayload({
+      amount: 100,
+      currency: 'UAH',
+      fromAccountKey: from,
+      toAccountKey: to,
+      accountsByKey: accounts,
+    });
+
+  it('\u043d\u0435 \u0431\u0435\u0440\u0435 \u0433\u0440\u043e\u0448\u0456 \u0456\u0437 \u0437\u0430\u043a\u0440\u0438\u0442\u043e\u0433\u043e \u0440\u0430\u0445\u0443\u043d\u043a\u0443', () => {
+    expect(between('old_card', 'card')).toMatchObject({
+      ok: false,
+      code: 'TRANSFER_ACCOUNT_CLOSED',
+      accountKey: 'old_card',
+    });
+  });
+
+  it('\u043d\u0435 \u043a\u043b\u0430\u0434\u0435 \u0433\u0440\u043e\u0448\u0456 \u043d\u0430 \u0437\u0430\u043a\u0440\u0438\u0442\u0438\u0439 \u0440\u0430\u0445\u0443\u043d\u043e\u043a', () => {
+    expect(between('card', 'old_card')).toMatchObject({
+      ok: false,
+      code: 'TRANSFER_ACCOUNT_CLOSED',
+      accountKey: 'old_card',
+    });
+  });
+});
+
 describe('cross-denomination transfers', () => {
   const accounts = accountsMap([
     { accountKey: 'binance', primaryCurrency: 'USDT' },

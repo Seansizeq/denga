@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Camera, ScanLine } from 'lucide-react';
+import { isAccountClosed } from '../utils/accountClosing';
 import { useTranslation } from '../i18n/LanguageContext';
 import { useTransactions } from '../context/TransactionContext';
 import { usePortfolio } from '../context/PortfolioContext';
@@ -43,6 +44,8 @@ const ScanReceipt: React.FC = () => {
         const r = row as Record<string, unknown>;
         const key = String(r.accountKey ?? '').trim().toLowerCase();
         if (!key) continue;
+        // Закритий рахунок нових операцій не приймає — сервер однаково відмовить.
+        if (isAccountClosed(r)) continue;
         const name = String(r.name ?? r.accountKey ?? '').trim().slice(0, 40);
         list.push({
           key,

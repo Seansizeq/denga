@@ -13,6 +13,7 @@ import { isWithinLastDays, localIsoDate } from '../utils/dateRanges';
 import { useMissingFields } from '../hooks/useMissingFields';
 import { isIncomplete } from '../utils/transactionCompleteness';
 import { isBalanceCorrection, transactionAmountIn } from '../utils/transactionUtils';
+import { openAccountsOnly } from '../utils/accountClosing';
 import {
   computePortfolioMonthStartUahPln,
   computeWealthMonthChangePercent,
@@ -117,20 +118,27 @@ const Dashboard: React.FC = () => {
     };
   }, [filtered, convert, displayCurrency]);
 
+  /**
+   * Закритий рахунок уже не в гаманці, тож і в капіталі його немає. Його
+   * операції лишаються в історії — зникає з підрахунку лише сам залишок, і
+   * форма закриття про це попереджає.
+   */
+  const openAccounts = useMemo(() => openAccountsOnly(accounts), [accounts]);
+
   const portfolioRows = useMemo<PortfolioRowInput[]>(() => {
     const rows: PortfolioRowInput[] = [];
-    for (const row of accounts) {
+    for (const row of openAccounts) {
       const normalized = normalizeAccountRow(row);
       if (normalized) rows.push(normalized);
     }
     return rows;
-  }, [accounts]);
+  }, [openAccounts]);
 
   const worth = useMemo<PortfolioWorth | null>(() => {
-    if (accounts.length === 0) return null;
+    if (openAccounts.length === 0) return null;
     let uah = 0;
     let pln = 0;
-    for (const row of accounts) {
+    for (const row of openAccounts) {
       const baseAmount = Number(row.primaryAmount);
       const section = String(row.section ?? '').trim().toLowerCase();
       const denomination = normalizeDenomination(
@@ -153,7 +161,7 @@ const Dashboard: React.FC = () => {
       else uah += signedAmount;
     }
     return { uah, pln };
-  }, [accounts, convert]);
+  }, [openAccounts, convert]);
 
   const needsCryptoHistory = useMemo(
     () => portfolioNeedsCryptoHistory(portfolioRows),

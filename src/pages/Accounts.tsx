@@ -19,6 +19,7 @@ import { apiFetch } from '../api/client';
 import { recordDebtMovement, type DebtMovementInput } from '../api/debts';
 import { getTransactionAccountEffects } from '../utils/transactionUtils';
 import { sanitizeAccountBadge } from '../utils/accountIcons';
+import { isAccountClosed } from '../utils/accountClosing';
 import {
   isCryptoDenomination,
   normalizeDenomination,
@@ -50,6 +51,8 @@ type PortfolioAccountRow = {
   debtDirection: DebtDirection | null;
   debtInitialAmount: number | null;
   debtCreatedAt: string | null;
+  /** Коли рахунок закрили; `null` — він ще в гаманці. */
+  closedAt: string | null;
 };
 
 const isPortfolioSection = (v: string): v is PortfolioSection =>
@@ -76,6 +79,7 @@ const parsePortfolioRow = (raw: unknown): PortfolioAccountRow | null => {
   const debtInitialRaw = Number(r.debtInitialAmount);
   const debtInitialAmount = section === 'debt' && Number.isFinite(debtInitialRaw) ? debtInitialRaw : null;
   const debtCreatedAt = section === 'debt' && typeof r.debtCreatedAt === 'string' ? r.debtCreatedAt : null;
+  const closedAt = isAccountClosed(r) ? String(r.closedAt).trim() : null;
   const iconKey = typeof r.iconKey === 'string' && r.iconKey.trim() ? r.iconKey.trim() : null;
   const iconRaw = typeof r.iconTone === 'string' ? r.iconTone.trim() : 'neutral';
   const iconTone: IconTone = ['bank', 'cash', 'crypto', 'stocks', 'debt', 'goal', 'neutral'].includes(iconRaw)
@@ -95,6 +99,7 @@ const parsePortfolioRow = (raw: unknown): PortfolioAccountRow | null => {
     debtDirection,
     debtInitialAmount,
     debtCreatedAt,
+    closedAt,
   };
 };
 
@@ -116,6 +121,7 @@ const mapPortfolioToEditable = (r: PortfolioAccountRow): EditableAccount | null 
   badge: r.badge ?? '',
   iconKey: r.iconKey ?? '',
   debtDirection: r.debtDirection ?? 'owed_to_me',
+  closedAt: r.closedAt,
   };
 };
 
@@ -135,6 +141,7 @@ const createEmptyAccount = (section: EditableSection, existing: readonly Portfol
     badge: '',
     iconKey: '',
     debtDirection: section === 'debt' ? 'owed_to_me' : null,
+    closedAt: null,
   };
 };
 
@@ -172,16 +179,29 @@ const Accounts: React.FC = () => {
   // Ключ, а не знімок рядка: після запису картка боргу бачить свіжий баланс.
   const [debtDetailKey, setDebtDetailKey] = useState<string | null>(null);
 
-  const portfolio = useMemo<readonly PortfolioAccountRow[]>(
+  const allAccounts = useMemo<readonly PortfolioAccountRow[]>(
     () => accounts.map(parsePortfolioRow).filter((r): r is PortfolioAccountRow => Boolean(r)),
     [accounts],
+  );
+  /**
+   * Гаманець — це відкриті рахунки. Закриті не йдуть ні в каблучку, ні в
+   * підсумки, ні в списки вибору — але й не зникають з очей: внизу в них свій розділ,
+   * звідки рахунок можна відкрити назад.
+   */
+  const portfolio = useMemo<readonly PortfolioAccountRow[]>(
+    () => allAccounts.filter((r) => !r.closedAt),
+    [allAccounts],
+  );
+  const closedAccounts = useMemo<readonly PortfolioAccountRow[]>(
+    () => allAccounts.filter((r) => Boolean(r.closedAt)),
+    [allAccounts],
   );
   const debtDetail = useMemo(
     () =>
       debtDetailKey
-        ? portfolio.find((r) => r.accountKey === debtDetailKey && r.section === 'debt') ?? null
+        ? allAccounts.find((r) => r.accountKey === debtDetailKey && r.section === 'debt') ?? null
         : null,
-    [portfolio, debtDetailKey],
+    [allAccounts, debtDetailKey],
   );
 
   const handlePickSection = useCallback(
@@ -202,9 +222,8 @@ const Accounts: React.FC = () => {
       cryptoSymbol: string | null;
     };
 
-    const rowsFor = (key: PortfolioSection, direction?: DebtDirection) =>
-      portfolio
-        .filter((r) => r.section === key && (!direction || r.debtDirection === direction))
+    const buildRows = (list: readonly PortfolioAccountRow[]) =>
+      list
         .slice()
         .sort((a, b) => a.sortIndex - b.sortIndex || a.accountKey.localeCompare(b.accountKey))
         .map((r) => {
@@ -235,6 +254,10 @@ const Accounts: React.FC = () => {
             cryptoSymbol: isCryptoDenomination(r.primaryCurrency) ? r.primaryCurrency : null,
           } satisfies Row;
         });
+
+    const rowsFor = (key: PortfolioSection, direction?: DebtDirection) =>
+      buildRows(portfolio.filter((r) => r.section === key && (!direction || r.debtDirection === direction)));
+    const closedRows = buildRows(closedAccounts);
 
     const sumSectionFiat = (key: PortfolioSection, direction?: DebtDirection) => {
       const list = portfolio.filter((r) => r.section === key && (!direction || r.debtDirection === direction));
@@ -316,8 +339,20 @@ const Accounts: React.FC = () => {
         defaultOpen: true,
         rows: rowsFor('debt', 'owed_by_me'),
       },
+      {
+        // Закриті лежать окремо й згорнуті. Підсумку в них немає навмисно:
+        // їхні залишки вже не рахуються в капіталі, і число поруч із рештою
+        // розділів читалося б як гроші, які в ньому враховані.
+        id: 'closed',
+        title: t('balance', 'sectionClosed'),
+        total: '',
+        variant: 'strip' as const,
+        collapsible: true,
+        defaultOpen: false,
+        rows: closedRows,
+      },
     ];
-  }, [portfolio, t, convert, displayCurrency, locale]);
+  }, [portfolio, closedAccounts, t, convert, displayCurrency, locale]);
 
   const ringSegments = useMemo(() => {
     const sumNumeric = (key: PortfolioSection, direction?: DebtDirection): number =>
@@ -327,7 +362,7 @@ const Accounts: React.FC = () => {
 
     // Debts owed to me are a receivable asset and count toward the ring; debts I owe are
     // a liability and never contribute a slice (see the liability line rendered under the ring).
-    const assetSections = sections.filter((s) => s.id !== 'debt-owed-by-me');
+    const assetSections = sections.filter((s) => s.id !== 'debt-owed-by-me' && s.id !== 'closed');
 
     return assetSections
       .map((s) => ({
@@ -375,7 +410,7 @@ const Accounts: React.FC = () => {
 
   const handleRowPress = useCallback(
     (id: string) => {
-      const row = portfolio.find((r) => r.accountKey === id);
+      const row = allAccounts.find((r) => r.accountKey === id);
       if (!row) return;
       // Рахунок цілі не редагується як рахунок — ним керує сама ціль, тож тап
       // веде туди, а не в форму, яку сервер усе одно відхилив би.
@@ -383,13 +418,16 @@ const Accounts: React.FC = () => {
         navigate('/goals');
         return;
       }
-      if (row.section === 'debt') {
+      // Закритий борг не приймає ні повернень, ні позик, тож картка руху тут
+      // лише обіцяла б те, чого сервер не дозволить. Тап веде у форму — туди,
+      // де рахунок відкривають назад.
+      if (row.section === 'debt' && !row.closedAt) {
         setDebtDetailKey(row.accountKey);
       } else {
         setEditing(mapPortfolioToEditable(row));
       }
     },
-    [portfolio, navigate],
+    [allAccounts, navigate],
   );
 
   const handleDebtMovement = useCallback(
@@ -457,7 +495,31 @@ const Accounts: React.FC = () => {
         method: 'DELETE',
       });
       if (!res.ok) {
-        throw new Error('delete failed');
+        // Причина відмови важить: «по рахунку є операції» — це не збій, а
+        // вказівка закрити рахунок замість того, щоб видаляти.
+        const body = (await res.json().catch(() => null)) as { code?: string } | null;
+        throw new AccountSaveError(typeof body?.code === 'string' ? body.code : '');
+      }
+      await refreshAccounts();
+    },
+    [refreshAccounts],
+  );
+
+  /**
+   * Закриття рахунку відвʼязує від нього картку банку, підписки й шаблони,
+   * тож після нього свіжого списку потребує не лише гаманець.
+   */
+  const handleSetAccountClosed = useCallback(
+    async (accountKey: string, closed: boolean) => {
+      const key = accountKey.trim();
+      if (!key) return;
+      const res = await apiFetch(
+        `/api/accounts/${encodeURIComponent(key)}/${closed ? 'close' : 'reopen'}`,
+        { method: 'POST' },
+      );
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { code?: string } | null;
+        throw new AccountSaveError(typeof body?.code === 'string' ? body.code : '');
       }
       await refreshAccounts();
     },
@@ -527,6 +589,7 @@ const Accounts: React.FC = () => {
           onClose={() => setEditing(null)}
           onSave={handleSaveAccount}
           onDelete={handleDeleteAccount}
+          onSetClosed={handleSetAccountClosed}
         />
       ) : null}
     </div>

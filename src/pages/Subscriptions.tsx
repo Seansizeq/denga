@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Pencil, Plus, Repeat } from 'lucide-react';
 import { formatCurrency, type PlannerCurrency } from '../utils/formatters';
 import { formatAmountForInput } from '../utils/denomination';
+import { isAccountClosed } from '../utils/accountClosing';
 import { localIsoDate } from '../utils/dateRanges';
 import { useTranslation } from '../i18n/LanguageContext';
 import { useCategoryCatalog } from '../hooks/useCategoryCatalog';
@@ -127,6 +128,8 @@ const Subscriptions: React.FC = () => {
       const key = String(row.accountKey ?? '').trim().toLowerCase();
       const section = String(row.section ?? '').trim();
       if (!key || !SUBSCRIPTION_ACCOUNT_SECTIONS.has(section)) continue;
+      // З закритого рахунку нічого більше не списується: закриття його відвʼязало.
+      if (isAccountClosed(row)) continue;
       list.push({ key, name: String(row.name ?? '').trim() || key });
     }
     return list;

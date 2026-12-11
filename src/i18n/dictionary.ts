@@ -129,6 +129,15 @@ export type Dict = {
     debtPickerNeedsAccount: string;
     debtManagedEdit: string;
     liabilityLineLabel: string;
+    sectionClosed: string;
+    accountClose: string;
+    accountCloseHint: string;
+    accountCloseConfirm: string;
+    accountCloseConfirmBalance: string;
+    accountReopen: string;
+    accountReopenHint: string;
+    accountHasOperations: string;
+    goalAccountReadonly: string;
     close: string;
     confirm: string;
     editAriaLabel: string;

@@ -26,6 +26,7 @@ import {
   denominationPrecision,
   type Denomination,
 } from '../utils/denomination';
+import { isAccountClosed } from '../utils/accountClosing';
 import { useDenominationRates } from '../hooks/useDenominationRates';
 import { useCategoryCatalog } from '../hooks/useCategoryCatalog';
 import { useExpenseTemplates, type ExpenseTemplate } from '../hooks/useExpenseTemplates';
@@ -162,6 +163,8 @@ const AddTransaction: React.FC = () => {
         const r = row as Record<string, unknown>;
         const key = String(r.accountKey ?? '').trim().toLowerCase();
         if (!key) continue;
+        // Закритий рахунок нових операцій не приймає — сервер однаково відмовить.
+        if (isAccountClosed(r)) continue;
         const name = String(r.name ?? r.accountKey ?? '').trim().slice(0, 40);
         list.push({
           key,

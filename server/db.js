@@ -549,6 +549,17 @@ export async function initDb() {
   } catch {
     /* already exists */
   }
+  // Закритий рахунок. Картку закрили, гаманець продав — рахунок зникає з
+  // гаманця й з капіталу, але лишається в базі разом із усіма своїми
+  // операціями. Доки цього стану не було, єдиним способом прибрати рахунок із
+  // очей було видалення — а воно лишало його операції в історії з ключем, за
+  // яким нічого немає: статистика рахувала витрати, яких не зробив жоден
+  // рахунок, і видалення такої операції вже нічого не рухало.
+  try {
+    await db.exec(`ALTER TABLE account_portfolio ADD COLUMN closed_at TEXT`);
+  } catch {
+    /* already exists */
+  }
   await db.exec(`
     CREATE TABLE IF NOT EXISTS debt_events (
       id TEXT PRIMARY KEY,

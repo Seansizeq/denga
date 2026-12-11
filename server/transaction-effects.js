@@ -267,6 +267,20 @@ export const validateTransferPayload = ({
     };
   }
 
+  // Закритий рахунок більше не приймає нових операцій: його залишок уже не
+  // рахується в капіталі, тож переказ на нього чи з нього вів би гроші в
+  // рахунок, якого для обліку вже немає.
+  const closedSide = fromAccount.closedAt ? fromAccount : toAccount.closedAt ? toAccount : null;
+  if (closedSide) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'TRANSFER_ACCOUNT_CLOSED',
+      error: 'a closed account takes no new operations',
+      accountKey: normalizeAccountKey(closedSide.accountKey),
+    };
+  }
+
   const fromCurrency = String(fromAccount.primaryCurrency ?? '').trim().toUpperCase();
   const toCurrency = String(toAccount.primaryCurrency ?? '').trim().toUpperCase();
   if (!fromCurrency || !toCurrency) {

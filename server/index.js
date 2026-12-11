@@ -81,6 +81,7 @@ import {
 } from './goal-account.js';
 import { createAccountKey } from './account-key.js';
 import { planAccountBalanceEdit } from './account-edit.js';
+import { planAccountClosing, planAccountRemoval } from './account-closing.js';
 import { moveCategoryReferences, releaseCategoryReferences } from './category-references.js';
 import {
   addSubscriptionCycle,
@@ -436,12 +437,17 @@ const normalizeTxAccountKey = (value) => {
   const key = String(value ?? '').trim().toLowerCase();
   return key || null;
 };
+/**
+ * Чи є такий рахунок і чи він ще відкритий. Закритий навмисно не проходить:
+ * нова операція на нього не рухала б капітал (його залишок у капіталі вже не
+ * рахується), тож тихо лягла б у статистику без рахунку.
+ */
 const accountExists = async (dbConn, userId, accountKey) =>
   Boolean(
-    await dbConn.get('SELECT 1 FROM account_portfolio WHERE user_id = ? AND account_key = ? LIMIT 1', [
-      userId,
-      accountKey,
-    ]),
+    await dbConn.get(
+      'SELECT 1 FROM account_portfolio WHERE user_id = ? AND account_key = ? AND closed_at IS NULL LIMIT 1',
+      [userId, accountKey],
+    ),
   );
 /**
  * Корекція завжди пишеться під вбудованою категорією. Раніше вона могла
@@ -640,7 +646,7 @@ const getAccountsByKeys = async (dbConn, userId, keys) => {
   const placeholders = unique.map(() => '?').join(', ');
   const rows = await dbConn.all(
     `SELECT account_key AS accountKey, primary_currency AS primaryCurrency,
-            section, debt_direction AS debtDirection
+            section, debt_direction AS debtDirection, closed_at AS closedAt
      FROM account_portfolio
      WHERE user_id = ? AND account_key IN (${placeholders})`,
     [userId, ...unique]
@@ -655,6 +661,9 @@ const getAccountsByKeys = async (dbConn, userId, keys) => {
         // Потрібні, щоб назвати переказ із боргом поверненням чи позикою.
         section: row.section,
         debtDirection: row.debtDirection,
+        // Закритий рахунок нових операцій не приймає — але вже записані
+        // лишаються його, тож рядок тут потрібен з усіма своїми полями.
+        closedAt: row.closedAt ?? null,
       },
     ])
   );
@@ -3244,7 +3253,7 @@ async function getSmartTransactionContext(userId) {
   let accounts = [];
   try {
     accounts = await db.all(
-      'SELECT account_key AS accountKey, name FROM account_portfolio WHERE user_id = ? ORDER BY sort_index ASC, account_key ASC',
+      'SELECT account_key AS accountKey, name FROM account_portfolio WHERE user_id = ? AND closed_at IS NULL ORDER BY sort_index ASC, account_key ASC',
       [userId]
     );
   } catch {
@@ -3279,6 +3288,7 @@ async function loadSmartDebtChoice(userId, parsed, text) {
     `SELECT account_key AS accountKey, name, primary_amount AS primaryAmount, primary_currency AS primaryCurrency
      FROM account_portfolio
      WHERE user_id = ? AND section = 'debt' AND debt_direction = 'owed_to_me' AND primary_amount > 0
+       AND closed_at IS NULL
      ORDER BY primary_amount DESC
      LIMIT 6`,
     [userId]
@@ -3351,7 +3361,7 @@ async function sendSmartTransactionConfirmation(msg, parsed, today) {
     db
       .all(
         `SELECT account_key AS accountKey, name, section, sort_index AS sortIndex, primary_currency AS currency
-         FROM account_portfolio WHERE user_id = ?`,
+         FROM account_portfolio WHERE user_id = ? AND closed_at IS NULL`,
         [userId]
       )
       .catch(() => []),
@@ -4451,7 +4461,7 @@ if (bot) {
         return;
       }
       const accounts = await db.all(
-        'SELECT account_key AS accountKey, name FROM account_portfolio WHERE user_id = ? ORDER BY sort_index ASC, account_key ASC',
+        'SELECT account_key AS accountKey, name FROM account_portfolio WHERE user_id = ? AND closed_at IS NULL ORDER BY sort_index ASC, account_key ASC',
         [pending.userId]
       );
       pending.categoryId = categoryId;
@@ -4966,7 +4976,7 @@ const getAutomationAccounts = async (userId) =>
     `SELECT account_key AS accountKey, name, section, sort_index AS sortIndex,
             primary_currency AS primaryCurrency
      FROM account_portfolio
-     WHERE user_id = ?
+     WHERE user_id = ? AND closed_at IS NULL
      ORDER BY sort_index ASC, account_key ASC`,
     [userId]
   )) ?? [];
@@ -7308,6 +7318,7 @@ const ACCOUNTS_SELECT = `
     debt_direction AS debtDirection,
     debt_initial_amount AS debtInitialAmount,
     debt_created_at AS debtCreatedAt,
+    closed_at AS closedAt,
     updatedAt
   FROM account_portfolio
   WHERE user_id = ?
@@ -7391,7 +7402,7 @@ const recordDebtMovement = async (
         `SELECT account_key AS accountKey, section, primary_amount AS primaryAmount,
                 primary_currency AS primaryCurrency, debt_direction AS debtDirection, name
          FROM account_portfolio
-         WHERE user_id = ? AND account_key = ? AND section = 'debt'
+         WHERE user_id = ? AND account_key = ? AND section = 'debt' AND closed_at IS NULL
          LIMIT 1`,
         [userId, debtKey]
       )
@@ -7400,7 +7411,7 @@ const recordDebtMovement = async (
     ? await dbConn.get(
         `SELECT account_key AS accountKey, section, primary_currency AS primaryCurrency
          FROM account_portfolio
-         WHERE user_id = ? AND account_key = ?
+         WHERE user_id = ? AND account_key = ? AND closed_at IS NULL
          LIMIT 1`,
         [userId, paymentKey]
       )
@@ -7948,6 +7959,48 @@ app.get('/api/accounts/:key/debt-history', async (req, res) => {
   });
 });
 
+/**
+ * Скільки записаних операцій посилається на рахунок — хоч якою дорогою їх
+ * записали: витратою з колонки `accountKey`, боком переказу, рухом боргу.
+ */
+const countAccountOperations = async (dbConn, userId, accountKey) => {
+  const key = String(accountKey ?? '').trim().toLowerCase();
+  if (!key) return 0;
+  const row = await dbConn.get(
+    `SELECT COUNT(*) AS n FROM transactions
+     WHERE user_id = ?
+       AND (lower(accountKey) = ? OR lower(fromAccountKey) = ? OR lower(toAccountKey) = ?)`,
+    [userId, key, key, key]
+  );
+  return Number(row?.n) || 0;
+};
+
+/**
+ * Відвʼязує все, що вказувало на рахунок наперед, а не в історії.
+ *
+ * Привʼязана картка банку інакше й далі писала б у нього операції, а підписка
+ * й шаблон підставляли б рахунок, якого для нових записів уже немає. Повертає
+ * знайдені привʼязки, щоб вебхук банку звільнити вже після `COMMIT`.
+ */
+const releaseAccountLinks = async (tx, userId, accountKey) => {
+  const links = await tx.all(
+    `SELECT provider, token FROM bank_links WHERE user_id = ? AND account_key = ?`,
+    [userId, accountKey]
+  );
+  await tx.run('DELETE FROM bank_links WHERE user_id = ? AND account_key = ?', [userId, accountKey]);
+  await tx.run('UPDATE subscriptions SET account_key = NULL WHERE user_id = ? AND account_key = ?', [userId, accountKey]);
+  await tx.run('UPDATE expense_templates SET account_key = NULL WHERE user_id = ? AND account_key = ?', [userId, accountKey]);
+  return links ?? [];
+};
+
+/**
+ * Видалення рахунку — лише для того, по якому ще нічого не записано.
+ *
+ * Рахунок із операціями видалити не можна: його рядок зник би, а операції
+ * лишилися б в історії з ключем, за яким нічого немає. Для такого є закриття:
+ * рахунок іде з гаманця й з капіталу, але разом зі своєю історією
+ * (див. `planAccountRemoval`).
+ */
 app.delete('/api/accounts/:key', async (req, res) => {
   const userId = req.authUserId;
   const accountKey = String(req.params.key ?? '').trim();
@@ -7961,42 +8014,119 @@ app.delete('/api/accounts/:key', async (req, res) => {
     res.status(404).json({ error: 'Account not found' });
     return;
   }
-  // Рахунок цілі живе рівно доти, доки живе ціль: видаляти його окремо означало б
-  // лишити ціль без місця, де лежать її гроші.
-  if (existing.section === GOAL_SECTION) {
-    res.status(409).json({
-      error: 'a goal account is removed together with its goal',
-      code: 'GOAL_ACCOUNT_READONLY',
-    });
-    return;
-  }
 
-  const releasedBankLinks = await withTransaction(db, async (tx) => {
-    await tx.run(
-      `UPDATE transactions SET debtEventId = NULL
-       WHERE user_id = ? AND debtEventId IN (
-         SELECT id FROM debt_events WHERE user_id = ? AND debt_account_key = ?
-       )`,
-      [userId, userId, accountKey]
-    );
-    await tx.run('DELETE FROM debt_events WHERE user_id = ? AND debt_account_key = ?', [userId, accountKey]);
-    // Те, що вказувало на рахунок наперед, а не в історії, відвʼязується разом
-    // із ним. Привʼязана картка банку інакше й далі писала б операції в нікуди,
-    // а підписка й шаблон підставляли б рахунок, якого немає.
-    const links = await tx.all(
-      `SELECT provider, token FROM bank_links WHERE user_id = ? AND account_key = ?`,
-      [userId, accountKey]
-    );
-    await tx.run('DELETE FROM bank_links WHERE user_id = ? AND account_key = ?', [userId, accountKey]);
-    await tx.run('UPDATE subscriptions SET account_key = NULL WHERE user_id = ? AND account_key = ?', [userId, accountKey]);
-    await tx.run('UPDATE expense_templates SET account_key = NULL WHERE user_id = ? AND account_key = ?', [userId, accountKey]);
-    await tx.run('DELETE FROM account_portfolio WHERE user_id = ? AND account_key = ?', [userId, accountKey]);
-    return links ?? [];
-  });
+  let releasedBankLinks;
+  try {
+    releasedBankLinks = await withTransaction(db, async (tx) => {
+      // Підрахунок під тим самим локом, що й видалення: операція, записана
+      // між перевіркою й записом, інакше лишилася б сиротою попри перевірку.
+      const plan = planAccountRemoval({
+        section: existing.section,
+        operationCount: await countAccountOperations(tx, userId, accountKey),
+      });
+      if (!plan.ok) {
+        const { ok: _ok, ...payload } = plan;
+        throw new TransactionRefused(payload);
+      }
+      await tx.run(
+        `UPDATE transactions SET debtEventId = NULL
+         WHERE user_id = ? AND debtEventId IN (
+           SELECT id FROM debt_events WHERE user_id = ? AND debt_account_key = ?
+         )`,
+        [userId, userId, accountKey]
+      );
+      await tx.run('DELETE FROM debt_events WHERE user_id = ? AND debt_account_key = ?', [userId, accountKey]);
+      const links = await releaseAccountLinks(tx, userId, accountKey);
+      await tx.run('DELETE FROM account_portfolio WHERE user_id = ? AND account_key = ?', [userId, accountKey]);
+      return links;
+    });
+  } catch (error) {
+    if (sendIfRefused(res, error)) return;
+    throw error;
+  }
   const monobankToken = releasedBankLinks.find((link) => link.provider === 'monobank' && link.token)?.token;
   await releaseMonobankWebhookIfUnused(userId, monobankToken);
   res.status(204).end();
 });
+
+/**
+ * Закриття рахунку й повернення його назад.
+ *
+ * Закритий рахунок лишається в базі з усіма своїми операціями, але зникає з
+ * гаманця, з капіталу й з усіх списків, де рахунок вибирають, і нових операцій
+ * більше не приймає. Це й є відповідь на «цією карткою я вже не користуюсь»,
+ * яка не ламає історії — на відміну від видалення.
+ */
+const handleAccountClosing = (closed) => async (req, res) => {
+  const userId = req.authUserId;
+  const accountKey = String(req.params.key ?? '').trim();
+  if (!accountKey) {
+    res.status(400).json({ error: 'invalid key' });
+    return;
+  }
+
+  let result;
+  try {
+    result = await withTransaction(db, async (tx) => {
+      const existing = await tx.get(
+        `SELECT account_key AS accountKey, section, closed_at AS closedAt
+         FROM account_portfolio WHERE user_id = ? AND account_key = ? LIMIT 1`,
+        [userId, accountKey]
+      );
+      if (!existing) {
+        throw new TransactionRefused({ status: 404, error: 'Account not found', code: 'ACCOUNT_NOT_FOUND' });
+      }
+      const plan = planAccountClosing({ section: existing.section, closedAt: existing.closedAt, closed });
+      if (!plan.ok) {
+        const { ok: _ok, ...payload } = plan;
+        throw new TransactionRefused(payload);
+      }
+      // Повторне натискання нічого не міняє — і нічого не відвʼязує вдруге.
+      if (plan.changed) {
+        const now = new Date().toISOString();
+        await tx.run(
+          'UPDATE account_portfolio SET closed_at = ?, updatedAt = ? WHERE user_id = ? AND account_key = ?',
+          [closed ? now : null, now, userId, accountKey]
+        );
+      }
+      // Привʼязки відпускає саме закриття. Відкриття їх не повертає: картку
+      // банку й підписку людина привʼяже свідомо, а не отримає назад мовчки.
+      const links = closed && plan.changed ? await releaseAccountLinks(tx, userId, accountKey) : [];
+      const row = await tx.get(
+        `SELECT
+           account_key AS accountKey,
+           section,
+           sort_index AS sortIndex,
+           name,
+           primary_amount AS primaryAmount,
+           primary_currency AS primaryCurrency,
+           sub_text AS subText,
+           icon_tone AS iconTone,
+           badge,
+           icon_key AS iconKey,
+           debt_direction AS debtDirection,
+           debt_initial_amount AS debtInitialAmount,
+           debt_created_at AS debtCreatedAt,
+           closed_at AS closedAt,
+           updatedAt
+         FROM account_portfolio
+         WHERE user_id = ? AND account_key = ?
+         LIMIT 1`,
+        [userId, accountKey]
+      );
+      return { row, links };
+    });
+  } catch (error) {
+    if (sendIfRefused(res, error)) return;
+    throw error;
+  }
+  const monobankToken = result.links.find((link) => link.provider === 'monobank' && link.token)?.token;
+  await releaseMonobankWebhookIfUnused(userId, monobankToken);
+  res.json(result.row);
+};
+
+app.post('/api/accounts/:key/close', handleAccountClosing(true));
+app.post('/api/accounts/:key/reopen', handleAccountClosing(false));
 
 /**
  * Читання не запускає списань.

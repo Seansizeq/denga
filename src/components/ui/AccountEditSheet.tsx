@@ -30,6 +30,8 @@ export type EditableAccount = {
   /** Empty string = automatic icon from section / account key. */
   iconKey: string;
   debtDirection: 'owed_to_me' | 'owed_by_me' | null;
+  /** Коли рахунок закрили; `null` — він ще в гаманці. */
+  closedAt?: string | null;
   /**
    * Лише для нового боргу: рахунок, з якого пішли (чи на який прийшли) гроші.
    * Тоді борг заводиться разом із переказом, і картка рухається теж.
@@ -95,17 +97,30 @@ interface AccountEditSheetProps {
   onClose: () => void;
   onSave: (next: EditableAccount, balance: BalanceEdit) => Promise<void>;
   onDelete?: (accountKey: string) => Promise<void>;
+  /** Закрити рахунок або відкрити його назад. */
+  onSetClosed?: (accountKey: string, closed: boolean) => Promise<void>;
 }
 
 const isLiability = (section: EditableAccount['section'], direction: EditableAccount['debtDirection']) =>
   section === 'debt' && direction === 'owed_by_me';
 
-const SAVE_ERROR_KEYS: Record<string, 'debtDirectionLocked' | 'debtAmountNegative' | 'debtPaymentRateUnavailable' | 'debtPaymentAccountRequired'> = {
+const SAVE_ERROR_KEYS: Record<
+  string,
+  | 'debtDirectionLocked'
+  | 'debtAmountNegative'
+  | 'debtPaymentRateUnavailable'
+  | 'debtPaymentAccountRequired'
+  | 'accountHasOperations'
+  | 'goalAccountReadonly'
+> = {
   DEBT_DIRECTION_LOCKED: 'debtDirectionLocked',
   DEBT_AMOUNT_NEGATIVE: 'debtAmountNegative',
   PAYMENT_RATE_UNAVAILABLE: 'debtPaymentRateUnavailable',
   ACCOUNT_DENOMINATION_MISMATCH: 'debtPaymentRateUnavailable',
   PAYMENT_ACCOUNT_REQUIRED: 'debtPaymentAccountRequired',
+  // Видалити рахунок із операціями не можна — його закривають.
+  ACCOUNT_HAS_OPERATIONS: 'accountHasOperations',
+  GOAL_ACCOUNT_READONLY: 'goalAccountReadonly',
 };
 
 const parseMoney = (raw: string): number | null => {
@@ -185,6 +200,7 @@ const AccountEditSheet: React.FC<AccountEditSheetProps> = ({
   onClose,
   onSave,
   onDelete,
+  onSetClosed,
 }) => {
   const { t, locale } = useTranslation();
   const [name, setName] = useState(() => initial.name);
@@ -209,6 +225,8 @@ const AccountEditSheet: React.FC<AccountEditSheetProps> = ({
   const [error, setError] = useState('');
 
   const isCreateMode = useMemo(() => !initial.accountKey.trim(), [initial.accountKey]);
+  // Закритий рахунок відкривають тією самою кнопкою, якою закрили.
+  const isClosed = Boolean(initial.closedAt);
   // Знак рахунку зафіксовано, щойно по ньому є операції (див. сервер,
   // `DEBT_DIRECTION_LOCKED`). Перейменувати чи перефарбувати — можна.
   const signLocked = !isCreateMode && hasOperations;
@@ -294,6 +312,12 @@ const AccountEditSheet: React.FC<AccountEditSheetProps> = ({
   const handleDelete = async () => {
     if (!onDelete || isCreateMode) return;
     setError('');
+    // Рахунок із операціями сервер видалити не дасть, і питати «видалити?»,
+    // щоб потім показати відмову, — знущання. Такий рахунок закривають.
+    if (hasOperations) {
+      setError(t('balance', 'accountHasOperations'));
+      return;
+    }
     const confirmMessage =
       initial.section === 'debt' && initial.primaryAmount > 0
         ? t('balance', 'debtDeleteConfirmWithBalance')
@@ -304,8 +328,40 @@ const AccountEditSheet: React.FC<AccountEditSheetProps> = ({
     try {
       await onDelete(initial.accountKey);
       onClose();
-    } catch {
-      setError(t('addTx', 'saveFailed'));
+    } catch (e) {
+      const knownKey = e instanceof AccountSaveError ? SAVE_ERROR_KEYS[e.code] : undefined;
+      setError(knownKey ? t('balance', knownKey) : t('addTx', 'saveFailed'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /**
+   * Закриття й відкриття назад.
+   *
+   * Перед закриттям кажемо те, чого з форми не видно: залишок перестане
+   * рахуватися в капіталі. Історія лишається — саме заради цього закриття й є.
+   */
+  const handleSetClosed = async (closed: boolean) => {
+    if (!onSetClosed || isCreateMode) return;
+    setError('');
+    if (closed) {
+      const balanceLine = t('balance', 'accountCloseConfirmBalance').replace(
+        '{amount}',
+        formatDenominationAmount(initial.primaryAmount, normalizeDenomination(initial.primaryCurrency), locale),
+      );
+      const ok = await showAppConfirm(
+        `${t('balance', 'accountCloseConfirm')}\n\n${balanceLine}`,
+      );
+      if (!ok) return;
+    }
+    setSaving(true);
+    try {
+      await onSetClosed(initial.accountKey, closed);
+      onClose();
+    } catch (e) {
+      const knownKey = e instanceof AccountSaveError ? SAVE_ERROR_KEYS[e.code] : undefined;
+      setError(knownKey ? t('balance', knownKey) : t('addTx', 'saveFailed'));
     } finally {
       setSaving(false);
     }
@@ -482,7 +538,26 @@ const AccountEditSheet: React.FC<AccountEditSheetProps> = ({
         </div>
       </div>
 
-      {!isCreateMode && onDelete ? (
+      {!isCreateMode && onSetClosed ? (
+        <button
+          type="button"
+          className={styles.secondaryRow}
+          onClick={() => void handleSetClosed(!isClosed)}
+          disabled={saving}
+        >
+          {t('balance', isClosed ? 'accountReopen' : 'accountClose')}
+        </button>
+      ) : null}
+
+      {!isCreateMode && onSetClosed ? (
+        <p className={styles.groupCaption}>
+          {t('balance', isClosed ? 'accountReopenHint' : 'accountCloseHint')}
+        </p>
+      ) : null}
+
+      {/* Видалити можна лише рахунок без жодної операції — тобто створений
+          помилково. Решту закривають, інакше їхня історія лишилася б без рахунку. */}
+      {!isCreateMode && onDelete && !hasOperations ? (
         <button
           type="button"
           className={styles.deleteRow}

@@ -109,6 +109,18 @@ const dictionary: Dict = {
     debtPickerNeedsAccount: 'Pick a bank account or cash — that is where the money landed.',
     debtManagedEdit: 'This entry belongs to a debt. To change it, delete it and record it again from the debt card.',
     liabilityLineLabel: 'Total owed by me',
+    sectionClosed: 'Closed',
+    accountClose: 'Close account',
+    accountCloseHint:
+      'A closed account leaves the wallet and your net worth, but every operation on it stays in the history. You can reopen it at any time.',
+    accountCloseConfirm: 'Close this account? It leaves the wallet, but all its operations stay in the history.',
+    accountCloseConfirmBalance: 'The {amount} left on it stops counting toward your net worth.',
+    accountReopen: 'Reopen account',
+    accountReopenHint:
+      'The account returns to the wallet and takes operations again. A bank card and subscriptions have to be linked anew.',
+    accountHasOperations:
+      "This account already has operations \u2014 deleting it would leave them in the history with no account behind them. Close it instead.",
+    goalAccountReadonly: 'This account is managed by its goal.',
     close: 'Close',
     confirm: 'Confirm',
     editAriaLabel: 'Edit',

@@ -26,6 +26,7 @@ import { normalizeCurrency } from '../utils/currency';
 import { isCryptoDenomination } from '../utils/denomination';
 import { formatCurrency, formatDeltaCurrency, formatSignedCurrency } from '../utils/formatters';
 import type { DisplayCurrency } from '../utils/formatters';
+import { isAccountClosed } from '../utils/accountClosing';
 import { localIsoDate } from '../utils/dateRanges';
 import { computeGoalPace, deadlineDeltaDays, fillColorForPct, progressPct, sumAccountPeriodDeltas } from '../utils/goals';
 import { useTranslation } from '../i18n/LanguageContext';
@@ -80,6 +81,8 @@ const GoalDetail: React.FC = () => {
         const r = row as Record<string, unknown>;
         const key = String(r.accountKey ?? '').trim().toLowerCase();
         if (!key) continue;
+        // Закритий рахунок нових операцій не приймає — сервер однаково відмовить.
+        if (isAccountClosed(r)) continue;
         // Крипта не має курсу для внеску — сервер її відхиляє, тож і не пропонуємо.
         if (isCryptoDenomination(r.primaryCurrency)) continue;
         const name = String(r.name ?? r.accountKey ?? '').trim().slice(0, 40);
