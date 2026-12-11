@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getAccountPickerGroup, sortAccountPickerItems } from './accountPicker';
+import { accountPickerGroupLabel, getAccountPickerGroup, sortAccountPickerItems } from './accountPicker';
 
 describe('accountPicker', () => {
   it('keeps every account and groups cards, cash, crypto, then debt accounts', () => {
@@ -43,5 +43,35 @@ describe('accountPicker', () => {
     ]);
 
     expect(sorted.map((item) => item.key)).toEqual(['card-a', 'card-b']);
+  });
+});
+
+describe('accountPicker зі своїми групами', () => {
+  const labels = { bank: 'Карти', cash: 'Готівка', crypto: 'Крипта', debt: 'Борг' };
+
+  it('ставить свої групи між готівкою й криптою', () => {
+    const items = [
+      { key: 'btc', label: 'Bitcoin', section: 'crypto' as const },
+      { key: 'envelope', label: 'Їжа', section: 'bank' as const, customGroup: { name: 'Конверти', sortIndex: 10 } },
+      { key: 'wallet', label: 'Гаманець', section: 'cash' as const },
+      { key: 'card', label: 'Картка', section: 'bank' as const },
+    ];
+    expect(sortAccountPickerItems(items, 'uk').map((i) => i.key)).toEqual(['card', 'wallet', 'envelope', 'btc']);
+  });
+
+  it('тримає групи за їхнім порядком, а не за абеткою', () => {
+    const items = [
+      { key: 'a', label: 'А', section: 'bank' as const, customGroup: { name: 'Яблука', sortIndex: 20 } },
+      { key: 'b', label: 'Б', section: 'bank' as const, customGroup: { name: 'Абрикоси', sortIndex: 30 } },
+      { key: 'c', label: 'В', section: 'cash' as const, customGroup: { name: 'Вишні', sortIndex: 10 } },
+    ];
+    expect(sortAccountPickerItems(items, 'uk').map((i) => i.key)).toEqual(['c', 'a', 'b']);
+  });
+
+  it('підписує рахунок групою, якщо вона є', () => {
+    expect(
+      accountPickerGroupLabel({ key: 'envelope', label: 'Їжа', section: 'bank', customGroup: { name: 'Конверти', sortIndex: 10 } }, labels),
+    ).toBe('Конверти');
+    expect(accountPickerGroupLabel({ key: 'card', label: 'Картка', section: 'bank' }, labels)).toBe('Карти');
   });
 });

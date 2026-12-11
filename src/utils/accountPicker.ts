@@ -5,14 +5,27 @@ export type AccountPickerItem = {
   key: string;
   label: string;
   section: AccountSection;
+  /** Своя група: рахунок стоїть під її назвою, між готівкою й криптою. */
+  customGroup?: { name: string; sortIndex: number } | null;
 };
 
 const GROUP_ORDER: Record<AccountPickerGroup, number> = {
   bank: 0,
   cash: 1,
-  crypto: 2,
-  debt: 3,
+  crypto: 3,
+  debt: 4,
 };
+/** Свої групи — після готівки, перед криптою. */
+const CUSTOM_GROUP_ORDER = 2;
+
+const groupRank = (item: AccountPickerItem): number =>
+  item.customGroup ? CUSTOM_GROUP_ORDER : GROUP_ORDER[getAccountPickerGroup(item.section)];
+
+/** Заголовок, під яким рахунок стоїть у списку вибору. */
+export const accountPickerGroupLabel = (
+  item: AccountPickerItem,
+  labels: Record<AccountPickerGroup, string>,
+): string => item.customGroup?.name ?? labels[getAccountPickerGroup(item.section)];
 
 export const inferAccountSectionFromKey = (key: string): AccountSection => {
   if (key === 'wallet' || key === 'cash') return 'cash';
@@ -34,9 +47,13 @@ export const sortAccountPickerItems = <T extends AccountPickerItem>(
 ): T[] => {
   const collator = new Intl.Collator(locale, { sensitivity: 'base', numeric: true });
   return [...items].sort((a, b) => {
-    const groupDiff = GROUP_ORDER[getAccountPickerGroup(a.section)]
-      - GROUP_ORDER[getAccountPickerGroup(b.section)];
+    const groupDiff = groupRank(a) - groupRank(b);
     if (groupDiff !== 0) return groupDiff;
+    if (a.customGroup && b.customGroup) {
+      const customDiff = a.customGroup.sortIndex - b.customGroup.sortIndex
+        || collator.compare(a.customGroup.name, b.customGroup.name);
+      if (customDiff !== 0) return customDiff;
+    }
     const labelDiff = collator.compare(a.label, b.label);
     return labelDiff !== 0 ? labelDiff : a.key.localeCompare(b.key);
   });

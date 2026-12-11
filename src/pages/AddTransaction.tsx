@@ -45,12 +45,13 @@ import { resolveDebtMovementAmounts } from '../utils/debtMovement';
 import { formatCurrency } from '../utils/formatters';
 import { DebtRequestError, recordDebtMovement } from '../api/debts';
 import {
-  getAccountPickerGroup,
+  accountPickerGroupLabel,
   inferAccountSectionFromKey,
   sortAccountPickerItems,
   type AccountPickerGroup,
   type AccountSection,
 } from '../utils/accountPicker';
+import { resolveAccountGroup } from '../utils/accountGroups';
 import styles from './AddTransaction.module.css';
 
 /**
@@ -150,7 +151,7 @@ const AddTransaction: React.FC = () => {
   const { categories: categoryOptions, customs: customCategories } = useCategoryCatalog(
     type === 'income' ? 'income' : 'expense',
   );
-  const { accounts: rawAccounts, refreshAccounts } = usePortfolio();
+  const { accounts: rawAccounts, accountGroups = [], refreshAccounts } = usePortfolio();
   const { convert, rateBetween } = useDenominationRates();
   const portfolioAccounts = useMemo<Array<{ key: string; name: string; currency: Denomination }>>(
     () => {
@@ -215,8 +216,10 @@ const AddTransaction: React.FC = () => {
         iconKey: string | null;
         name: string;
         debtDirection: 'owed_to_me' | 'owed_by_me' | null;
+        customGroup: { name: string; sortIndex: number } | null;
       }
     >();
+    const groupsById = new Map(accountGroups.map((g) => [g.id, g]));
     for (const row of rawAccounts) {
       if (!row || typeof row !== 'object') continue;
       const r = row as Record<string, unknown>;
@@ -234,10 +237,15 @@ const AddTransaction: React.FC = () => {
       const name = String(r.name ?? key).trim();
       const debtDirection =
         section === 'debt' ? (r.debtDirection === 'owed_by_me' ? 'owed_by_me' : 'owed_to_me') : null;
-      map.set(key, { iconTone, section, iconKey, name, debtDirection });
+      const group = resolveAccountGroup(
+        { section, groupId: typeof r.groupId === 'string' ? r.groupId : null },
+        groupsById,
+      );
+      const customGroup = group ? { name: group.name, sortIndex: group.sortIndex } : null;
+      map.set(key, { iconTone, section, iconKey, name, debtDirection, customGroup });
     }
     return map;
-  }, [rawAccounts]);
+  }, [rawAccounts, accountGroups]);
 
   // Борги, які можна закрити поверненням: мені винні й ще не все повернули.
   const repayableDebts = useMemo(() => {
@@ -336,6 +344,7 @@ const AddTransaction: React.FC = () => {
         key,
         label,
         section: accountMetaByKey.get(key)?.section ?? inferAccountSectionFromKey(key),
+        customGroup: accountMetaByKey.get(key)?.customGroup ?? null,
       })),
       language,
     ),
@@ -348,6 +357,7 @@ const AddTransaction: React.FC = () => {
         ...account,
         label: account.name,
         section: accountMetaByKey.get(account.key)?.section ?? inferAccountSectionFromKey(account.key),
+        customGroup: accountMetaByKey.get(account.key)?.customGroup ?? null,
       })),
       language,
     ),
@@ -1014,14 +1024,15 @@ const AddTransaction: React.FC = () => {
         selectedId={paymentAccount}
         options={[
           { id: '', label: t('addTx', 'paymentAccountNone') },
-          ...paymentAccountPickerItems.map(({ key, label, section }) => {
+          ...paymentAccountPickerItems.map((item) => {
+            const { key, label } = item;
             const acc = portfolioAccounts.find((a) => a.key === key);
             return {
               id: key,
               label,
               leading: renderAccountAvatar(key),
               hint: acc?.currency,
-              group: accountGroupLabels[getAccountPickerGroup(section)],
+              group: accountPickerGroupLabel(item, accountGroupLabels),
             };
           }),
         ]}
@@ -1046,7 +1057,7 @@ const AddTransaction: React.FC = () => {
             label: account.name,
             hint: account.currency,
             leading: renderAccountAvatar(account.key),
-            group: accountGroupLabels[getAccountPickerGroup(account.section)],
+            group: accountPickerGroupLabel(account, accountGroupLabels),
           })),
         ]}
         onSelect={(id) => {
