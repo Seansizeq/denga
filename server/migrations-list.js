@@ -464,6 +464,60 @@ export const recentSubscriptionCharges = {
   },
 };
 
+/**
+ * Свої групи рахунків: людина сама заводить розділ гаманця («Конверти»,
+ * «Депозити») і кладе туди банківські й готівкові рахунки.
+ *
+ * Група — лише заголовок, під яким рахунок показується. Тип рахунку
+ * (`section`) лишається `bank`/`cash`, тож уся логіка «звичайних грошей» —
+ * платежі, борги, цілі — бачить його як раніше.
+ *
+ * Тригери на групах піднімають `accounts_v`: інакше перейменування групи
+ * `/api/sync` віддавав би як 304 і застосунок показував би стару назву.
+ */
+export const accountGroups = {
+  id: '008-account-groups',
+  run: async (tx) => {
+    await tx.exec(`
+      CREATE TABLE IF NOT EXISTS account_groups (
+        id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        normalized_name TEXT NOT NULL,
+        color TEXT NOT NULL,
+        sort_index INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, id)
+      )`);
+    await tx.exec(
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_account_groups_user_name ON account_groups(user_id, normalized_name)',
+    );
+
+    const portfolioColumns = await tx.all('PRAGMA table_info(account_portfolio)');
+    if (!(portfolioColumns ?? []).some((c) => c.name === 'group_id')) {
+      await tx.exec('ALTER TABLE account_portfolio ADD COLUMN group_id TEXT');
+    }
+
+    for (const [name, event, row] of [
+      ['trg_accv_group_insert', 'INSERT', 'NEW'],
+      ['trg_accv_group_update', 'UPDATE', 'NEW'],
+      ['trg_accv_group_delete', 'DELETE', 'OLD'],
+    ]) {
+      await tx.exec(`
+        CREATE TRIGGER IF NOT EXISTS ${name}
+        AFTER ${event} ON account_groups
+        BEGIN
+          INSERT INTO user_data_version (user_id, transactions_v, accounts_v, updated_at)
+          VALUES (${row}.user_id, 0, 1, datetime('now'))
+          ON CONFLICT(user_id) DO UPDATE SET
+            accounts_v = accounts_v + 1,
+            updated_at = datetime('now');
+        END`);
+    }
+  },
+};
+
 export const MIGRATIONS = [
   customCategoriesUserScopedKey,
   legacyTransactionCurrencyFromNote,
@@ -472,4 +526,5 @@ export const MIGRATIONS = [
   transactionAccountColumn,
   legacyDebtSign,
   recentSubscriptionCharges,
+  accountGroups,
 ];

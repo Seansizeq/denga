@@ -479,3 +479,37 @@ describe('007 — недавні автосписання підписок', () 
     expect(await charges()).toEqual([]);
   });
 });
+
+describe('008 — свої групи рахунків', () => {
+  const columns = async (table) => (await db.all(`PRAGMA table_info(${table})`)).map((c) => c.name);
+  const accountsVersion = async (userId) =>
+    (await db.get('SELECT accounts_v AS v FROM user_data_version WHERE user_id = ?', [userId]))?.v ?? 0;
+  const addGroup = (userId, id, name) =>
+    db.run(
+      `INSERT INTO account_groups (id, user_id, name, normalized_name, color, sort_index, created_at, updated_at)
+       VALUES (?, ?, ?, ?, '#2EC4B6', 10, ?, ?)`,
+      [id, userId, name, name.toLowerCase(), now(), now()],
+    );
+
+  it('створює таблицю груп і колонку group_id', async () => {
+    expect(await columns('account_groups')).toEqual(
+      expect.arrayContaining(['id', 'user_id', 'name', 'normalized_name', 'color', 'sort_index', 'created_at', 'updated_at']),
+    );
+    expect(await columns('account_portfolio')).toContain('group_id');
+  });
+
+  it('зміна групи піднімає accounts_v', async () => {
+    const before = await accountsVersion('u1');
+    await addGroup('u1', 'g1', 'Конверти');
+    const afterInsert = await accountsVersion('u1');
+    expect(afterInsert).toBeGreaterThan(before);
+    await db.run("UPDATE account_groups SET name = 'Депозити' WHERE id = 'g1'");
+    expect(await accountsVersion('u1')).toBeGreaterThan(afterInsert);
+  });
+
+  it('не дає одній людині дві групи з однаковою normalized_name', async () => {
+    await addGroup('u1', 'g1', 'Конверти');
+    await expect(addGroup('u1', 'g2', 'Конверти')).rejects.toThrow(/UNIQUE constraint failed/);
+    await expect(addGroup('u2', 'g3', 'Конверти')).resolves.toBeDefined();
+  });
+});
