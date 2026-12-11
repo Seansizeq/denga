@@ -8547,7 +8547,21 @@ app.delete('/api/transactions/:id', async (req, res) => {
 
 // --- Receipt OCR scan ---
 // Тіло вже розібране спільним парсером із власним лімітом для цього шляху.
-app.post(RECEIPT_SCAN_PATH, createReceiptScanHandler({ db }));
+app.post(
+  RECEIPT_SCAN_PATH,
+  createReceiptScanHandler({
+    db,
+    // Чек класифікується так само, як банківська покупка: власні категорії
+    // людини й правила, яких вона навчила, виправляючи картки банку.
+    loadCategoryContext: async (userId) => {
+      const [categories, rules] = await Promise.all([
+        getAutomationCategories(userId),
+        getBankMerchantRules(userId),
+      ]);
+      return { categories, rules };
+    },
+  }),
+);
 
 // --- Порядок категорій і правки вбудованих ---
 // Вбудовані категорії задані в коді (src/constants/categories.ts), тому свого
@@ -8556,6 +8570,28 @@ app.post(RECEIPT_SCAN_PATH, createReceiptScanHandler({ db }));
 const CATEGORY_PREF_COLOR_RE = /^#([0-9A-Fa-f]{6})$/;
 
 const readCategoryType = (value) => (value === 'income' || value === 'expense' ? value : null);
+
+/**
+ * Куди покласти витрату в цього торговця — тим самим класифікатором, що й
+ * покупку з банку чи чек. Потрібно там, де назву вибирають у застосунку
+ * (довідник підписок): інакше ChatGPT з довідника йшов в «Інше», хоча та сама
+ * оплата з банку лягала у власні «Підписки» людини.
+ */
+app.get('/api/categories/guess', async (req, res) => {
+  const userId = req.authUserId;
+  const merchant = String(req.query.merchant ?? '').trim().slice(0, 120);
+  if (!merchant) {
+    res.status(400).json({ error: 'merchant query is required' });
+    return;
+  }
+  const type = readCategoryType(String(req.query.type ?? '')) ?? 'expense';
+  const [categories, rules] = await Promise.all([
+    getAutomationCategories(userId),
+    getBankMerchantRules(userId),
+  ]);
+  const guess = resolveBankCategory({ merchant, type, rules, categories });
+  res.json({ categoryId: guess.categoryId, source: guess.source });
+});
 
 app.get('/api/category-prefs', async (req, res) => {
   const userId = req.authUserId;

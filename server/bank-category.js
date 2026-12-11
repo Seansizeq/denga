@@ -1,6 +1,8 @@
 /**
  * Категорія для операції, яку ніхто не набирав руками: вона прийшла з вебхука
- * банку або з ярлика на телефоні, що спрацював на дотик картки.
+ * банку, з ярлика на телефоні, що спрацював на дотик картки, або зі скану чека.
+ * Класифікатор один на всі ці шляхи: інакше та сама кава в McDonald's лягала
+ * б у «Продукти» з банку й у «Розваги» з чека, і статистика брехала б.
  *
  * Тут навмисно немає моделі. Розпізнавання тексту виправдане, коли людина
  * пише «кава 55 карткою» — там треба зрозуміти фразу. А тут на вході рівно
@@ -17,7 +19,8 @@
  *   2. відома мережа за назвою (Biedronka, Orlen, Netflix);
  *   3. категорія, яку банк назвав словами (Privat24: «Транспорт»);
  *   4. MCC;
- *   5. «Інше».
+ *   5. здогад за вмістом покупки (позиції чека: хліб і молоко — «Продукти»);
+ *   6. «Інше».
  *
  * Правило стоїть над MCC, бо MCC описує торговця, а не витрату. Заправка з
  * магазином має код пального, і той, хто щоразу купує там каву, має рацію
@@ -132,6 +135,8 @@ const BRAND_RULES = [
       'uber eats', 'ubereats', 'bolt food', 'glovo', 'wolt', 'pyszne', 'pizzaportal',
       'mcdonald', 'mcdonalds', 'kfc', 'burger king', 'subway', 'pizza hut', 'domino', 'dominos',
       'telepizza', 'starbucks', 'costa coffee', 'caffe nero', 'max premium burgers', 'north fish',
+      'макдональдс', 'puzata hata', 'пузата хата', 'aroma kava', 'арома кава', 'lviv croissants',
+      'львівські круасани',
     ],
   },
   {
@@ -155,8 +160,9 @@ const BRAND_RULES = [
       'biedronka', 'zabka', 'lidl', 'kaufland', 'carrefour', 'auchan', 'netto', 'dino', 'aldi',
       'lewiatan', 'stokrotka', 'intermarche', 'polomarket', 'spar', 'eurospar', 'freshmarket',
       'delikatesy centrum', 'groszek', 'topaz', 'frisco', 'piekarnia', 'cukiernia',
-      'silpo', 'atb', 'novus', 'varus', 'fora', 'eko market', 'velmart', 'metro cash',
-      'сільпо', 'атб', 'новус', 'варус', 'фора',
+      'silpo', 'atb', 'novus', 'varus', 'fora', 'eko market', 'velmart', 'metro cash', 'tesco',
+      'megamarket', 'auchan', 'сільпо', 'сильпо', 'атб', 'новус', 'варус', 'фора', 'велика кишеня',
+      'мегамаркет', 'ашан',
     ],
   },
   {
@@ -166,6 +172,7 @@ const BRAND_RULES = [
       'jakdojade', 'koleo', 'mobilet', 'skycash', 'pkp', 'intercity', 'polregio', 'koleje',
       'ztm', 'mpk', 'zkm', 'ryanair', 'wizz air', 'wizzair', 'ukrzaliznytsia',
       'orlen', 'bp', 'shell', 'circle k', 'moya', 'amic', 'lotos', 'okko', 'wog', 'upg', 'socar', 'brsm',
+      'окко', 'вог', 'упг',
       'traficar', 'panek', 'lime', 'tier', 'dott', 'nextbike', 'veturilo', 'parking', 'parkomat',
     ],
   },
@@ -174,7 +181,7 @@ const BRAND_RULES = [
     brands: [
       'apteka', 'аптека', 'super pharm', 'superpharm', 'dr max', 'doz', 'ziko', 'cefarm',
       'luxmed', 'lux med', 'medicover', 'enel med', 'enelmed', 'diagnostyka', 'synevo', 'alab',
-      'dobrobut', 'подорожник',
+      'dobrobut', 'подорожник', 'ананас', 'doc ua',
     ],
   },
   {
@@ -197,7 +204,7 @@ const BRAND_RULES = [
     brands: [
       'ikea', 'castorama', 'leroy merlin', 'obi', 'jysk', 'bricomarche', 'agata meble', 'black red white',
       'homla', 'epicentr', 'tauron', 'pge', 'enea', 'energa', 'pgnig', 'innogy', 'veolia', 'mpwik',
-      'yasno', 'dtek', 'naftogaz',
+      'yasno', 'dtek', 'naftogaz', 'епіцентр', 'эпицентр', 'леруа', 'нова лінія',
     ],
   },
   {
@@ -217,8 +224,10 @@ const BRAND_RULES = [
     ],
   },
   {
-    to: ['kind:beauty', 'kind:shopping'],
-    brands: ['rossmann', 'hebe', 'notino', 'douglas', 'sephora', 'inglot'],
+    // Без власної «Краси» чи «Покупок» — «Здоровʼя»: аптечна половина асортименту
+    // ближча до нього, ніж «Інше». Так їх клав і скан чека.
+    to: ['kind:beauty', 'kind:shopping', 'health'],
+    brands: ['rossmann', 'россманн', 'hebe', 'notino', 'douglas', 'sephora', 'inglot'],
   },
   {
     to: ['kind:shopping'],
@@ -335,16 +344,20 @@ const findBankCategory = (hint, categories, wantedType) => {
  *   пуші); важить стільки ж, скільки MCC, і стоїть перед ним, бо вже
  *   сказана людською мовою.
  * @param type 'expense' | 'income' — рахується за знаком суми, не вгадується.
+ * @param contentHints куди класти за вмістом покупки, у тому ж форматі, що й
+ *   мережі (`kind:cafe`, `food`). Важить найменше: позиції чека кажуть про
+ *   покупку менше, ніж відома назва магазину.
  * @param rules `ключ торговця -> id категорії`, вивчене цією людиною.
  * @param categories власні й вбудовані категорії користувача: id звідси
  *   гарантовано існує, тож у транзакцію не потрапить категорія-привид.
  * @returns {{ categoryId: string, categoryName: string,
- *   source: 'rule'|'brand'|'bank'|'mcc'|'fallback' }}
+ *   source: 'rule'|'brand'|'bank'|'mcc'|'content'|'fallback' }}
  */
 export const resolveBankCategory = ({
   merchant = '',
   mcc = null,
   bankCategory = null,
+  contentHints = [],
   type = 'expense',
   rules = {},
   categories = [],
@@ -365,13 +378,20 @@ export const resolveBankCategory = ({
   const learned = key ? pick(rules?.[key], 'rule') : null;
   if (learned) return learned;
 
-  for (const target of brandTargets(merchant) ?? []) {
-    const id = target.startsWith('kind:')
-      ? findKindCategory(target.slice('kind:'.length), categories, wantedType)?.id
-      : target;
-    const byBrand = id ? pick(id, 'brand') : null;
-    if (byBrand) return byBrand;
-  }
+  /** Перший із переліку `kind:…`/id, що існує в людини. */
+  const pickTarget = (targets, source) => {
+    for (const target of targets ?? []) {
+      const id = String(target).startsWith('kind:')
+        ? findKindCategory(String(target).slice('kind:'.length), categories, wantedType)?.id
+        : target;
+      const found = id ? pick(id, source) : null;
+      if (found) return found;
+    }
+    return null;
+  };
+
+  const byBrand = pickTarget(brandTargets(merchant), 'brand');
+  if (byBrand) return byBrand;
 
   const fromBank = bankCategory ? findBankCategory(bankCategory, categories, wantedType) : null;
   const byBank = fromBank ? pick(fromBank.id, 'bank') : null;
@@ -380,6 +400,9 @@ export const resolveBankCategory = ({
   const code = Number.parseInt(String(mcc ?? ''), 10);
   const byMcc = Number.isInteger(code) ? pick(MCC_CATEGORY[code], 'mcc') : null;
   if (byMcc) return byMcc;
+
+  const byContent = pickTarget(contentHints, 'content');
+  if (byContent) return byContent;
 
   const fallbackId = FALLBACK_CATEGORY[wantedType];
   return (

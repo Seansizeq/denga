@@ -610,6 +610,22 @@ export const deleteCustomCategory = async (id: string): Promise<void> => {
   if (!res.ok) throw new Error('failed to delete custom category');
 };
 
+export type CategoryGuessSource = 'rule' | 'brand' | 'bank' | 'mcc' | 'content' | 'fallback';
+
+/**
+ * Категорія для витрати в цього торговця — той самий класифікатор, що
+ * розкладає банківські покупки й чеки. `fallback` означає «нічого не відомо».
+ */
+export const guessCategory = async (
+  merchant: string,
+  type: CategoryType = 'expense',
+): Promise<{ categoryId: string; source: CategoryGuessSource }> => {
+  const params = new URLSearchParams({ merchant, type });
+  const res = await apiFetch(`/api/categories/guess?${params.toString()}`);
+  if (!res.ok) throw new Error('failed to guess category');
+  return res.json();
+};
+
 export const getCategoryPrefs = async (type: CategoryType): Promise<CategoryPref[]> => {
   const res = await apiFetch(`/api/category-prefs?type=${type}`);
   if (!res.ok) throw new Error('failed to load category prefs');

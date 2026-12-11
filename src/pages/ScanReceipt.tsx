@@ -5,7 +5,7 @@ import { isAccountClosed } from '../utils/accountClosing';
 import { useTranslation } from '../i18n/LanguageContext';
 import { useTransactions } from '../context/TransactionContext';
 import { usePortfolio } from '../context/PortfolioContext';
-import { CATEGORIES, findCategory, getCustomCategoryData, inferCustomCategoryIcon } from '../constants/categories';
+import { findCategory, getCustomCategoryData, inferCustomCategoryIcon } from '../constants/categories';
 import { getCategoryIcon } from '../constants/categoryIcons';
 import type { CategoryKey } from '../i18n/translations';
 import { compressImage } from '../utils/imageCompress';
@@ -117,9 +117,9 @@ const ScanReceipt: React.FC = () => {
         return;
       }
       setReceipt(res.receipt);
-      const autoCategory = CATEGORIES.some((c) => c.type === 'expense' && c.id === res.receipt.categoryId)
-        ? res.receipt.categoryId
-        : 'other_expense';
+      // Сервер обирає лише серед категорій цієї людини, тож власна «Кава»
+      // так само законна, як вбудовані «Продукти».
+      const autoCategory = res.receipt.categoryId || 'other_expense';
       setSelectedCategoryId(autoCategory);
       setView(res.receipt.scanStatus === 'review_required' ? 'review' : 'result');
     } catch (err) {

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, Pencil, Plus, Repeat } from 'lucide-react';
 import { formatCurrency, type PlannerCurrency } from '../utils/formatters';
 import { formatAmountForInput } from '../utils/denomination';
@@ -7,7 +7,7 @@ import { localIsoDate } from '../utils/dateRanges';
 import { useTranslation } from '../i18n/LanguageContext';
 import { useCategoryCatalog } from '../hooks/useCategoryCatalog';
 import { hapticLight, showAppConfirm } from '../utils/notify';
-import { apiFetch } from '../api/client';
+import { apiFetch, guessCategory } from '../api/client';
 import { usePortfolio } from '../context/PortfolioContext';
 import { usePersistedState } from '../hooks/usePersistedState';
 import {
@@ -240,10 +240,24 @@ const Subscriptions: React.FC = () => {
   /** Поки назва порожня — показуємо весь каталог, далі звужуємо під набране. */
   const serviceMatches = useMemo(() => searchCatalog(name, 8), [name]);
 
+  /** Номер останнього вибору з довідника — щоб пізня відповідь не перебила новіший. */
+  const serviceGuessRef = useRef(0);
+
   const applyService = useCallback((service: CatalogService) => {
     setName(service.name);
     setCategoryId(service.categoryId);
     hapticLight();
+    // Довідник знає лише вбудовані категорії. Сервер класифікує так само, як
+    // банківське списання цього сервісу, — з власними «Підписками» людини й
+    // правилами, яких вона навчила. Поки відповіді немає або сервер нічого не
+    // знає, лишається категорія з довідника.
+    const request = ++serviceGuessRef.current;
+    void guessCategory(service.name)
+      .then((guess) => {
+        if (request !== serviceGuessRef.current || guess.source === 'fallback') return;
+        setCategoryId((current) => (current === service.categoryId ? guess.categoryId : current));
+      })
+      .catch(() => {});
   }, []);
 
   const categoryDisplayName = useCallback(

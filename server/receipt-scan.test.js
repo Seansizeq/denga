@@ -142,10 +142,43 @@ describe('receipt scan handler', () => {
     const res = makeRes();
     await handler(makeReq(), res);
     expect(res.statusCode).toBe(200);
-    expect(parseReceiptFn).toHaveBeenCalledWith('raw ocr');
+    expect(parseReceiptFn).toHaveBeenCalledWith('raw ocr', {});
     expect(res.body.scanStatus).toBe('review_required');
     expect(res.body.rawText).toBe('raw ocr');
     expect(res.body.reviewFlags).toContain('missing_shop');
+  });
+
+  it('класифікує чек категоріями й правилами самої людини', async () => {
+    const own = [
+      { id: 'food', name: 'Продукти', type: 'expense' },
+      { id: 'custom:cafe', name: 'Кафе', type: 'expense' },
+      { id: 'other_expense', name: 'Інше', type: 'expense' },
+    ];
+    const loadCategoryContext = vi.fn().mockResolvedValue({ categories: own, rules: {} });
+    const handler = createReceiptScanHandler({
+      rateLimitMap: new Map(),
+      loadCategoryContext,
+      scanReceiptText: vi.fn().mockResolvedValue({
+        status: 'ok',
+        text: 'STARBUCKS\nLATTE 18,00\nSUMA PLN 18,00',
+      }),
+    });
+    const res = makeRes();
+    await handler(makeReq(), res);
+    expect(loadCategoryContext).toHaveBeenCalledWith('user-1');
+    expect(res.body.categoryId).toBe('custom:cafe');
+  });
+
+  it('збій читання категорій не валить скан', async () => {
+    const handler = createReceiptScanHandler({
+      rateLimitMap: new Map(),
+      loadCategoryContext: vi.fn().mockRejectedValue(new Error('db locked')),
+      scanReceiptText: vi.fn().mockResolvedValue({ status: 'ok', text: 'Biedronka\nCHLEB 4,00\nSUMA PLN 4,00' }),
+    });
+    const res = makeRes();
+    await handler(makeReq(), res);
+    expect(res.statusCode).toBe(200);
+    expect(res.body.categoryId).toBe('food');
   });
 });
 

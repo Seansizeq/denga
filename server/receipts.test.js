@@ -249,6 +249,37 @@ describe('receipts parser', () => {
     it('falls back to other_expense', () => {
       expect(pickCategoryId('Unknown', [{ name: 'Mystery item', amount: 5 }])).toBe('other_expense');
     });
+
+    // Та сама кава з банку лягає в «Продукти» або власне «Кафе» — чек мусить
+    // сказати те саме, а не «Розваги».
+    it('puts cafes where a bank purchase there would go', () => {
+      expect(pickCategoryId('McDonalds', [])).toBe('food');
+      expect(pickCategoryId('Bistro', [{ name: 'Капучино', amount: 60 }])).toBe('food');
+      const own = [
+        { id: 'food', name: 'Продукти', type: 'expense' },
+        { id: 'custom:%D0%9A%D0%B0%D0%B2%D0%B0|Coffee|%23000', name: 'Кава', type: 'expense' },
+        { id: 'other_expense', name: 'Інше', type: 'expense' },
+      ];
+      expect(pickCategoryId('McDonalds', [], { categories: own })).toBe(own[1].id);
+      expect(pickCategoryId('Bistro', [{ name: 'Капучино', amount: 60 }], { categories: own })).toBe(own[1].id);
+    });
+
+    it('obeys the rule the person taught for this shop', () => {
+      const categories = [
+        { id: 'food', name: 'Продукти', type: 'expense' },
+        { id: 'home', name: 'Житло', type: 'expense' },
+        { id: 'other_expense', name: 'Інше', type: 'expense' },
+      ];
+      expect(pickCategoryId('Biedronka', [], { categories, rules: { biedronka: 'home' } })).toBe('home');
+    });
+
+    it('never returns a category the person does not have', () => {
+      const categories = [
+        { id: 'transport', name: 'Транспорт', type: 'expense' },
+        { id: 'other_expense', name: 'Інше', type: 'expense' },
+      ];
+      expect(pickCategoryId('ATB Market', [{ name: 'Хліб', amount: 20 }], { categories })).toBe('other_expense');
+    });
   });
 
   describe('parseReceipt', () => {

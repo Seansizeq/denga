@@ -48,6 +48,11 @@ export const createReceiptScanHandler = ({
   allowPublicFallback,
   /** База для денної квоти. Без неї квота не рахується — так працюють старі тести. */
   db = null,
+  /**
+   * Категорії й вивчені правила людини: `(userId) => { categories, rules }`.
+   * Без них чек класифікується лише вбудованими категоріями.
+   */
+  loadCategoryContext = null,
 } = {}) => async (req, res) => {
   const userId = String(req.authUserId ?? '');
   if (!userId) {
@@ -161,7 +166,14 @@ export const createReceiptScanHandler = ({
     return;
   }
 
-  const parsed = parseReceiptFn(result.text);
+  // Не вдалося прочитати категорії — чек однаково розпізнається, лише без
+  // власних категорій людини: гірший здогад кращий за помилку на весь скан.
+  const categoryContext = loadCategoryContext
+    ? await Promise.resolve()
+        .then(() => loadCategoryContext(userId))
+        .catch(() => ({}))
+    : {};
+  const parsed = parseReceiptFn(result.text, categoryContext ?? {});
   res.status(200).json({
     ...parsed,
     rawText: result.text,

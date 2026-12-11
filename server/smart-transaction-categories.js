@@ -47,6 +47,10 @@ const normalize = (value) => String(value ?? '')
 
 const CUSTOM_ALIAS_GROUPS = [
   {
+    markers: ['кафе', 'кав', 'кофе', 'ресторан', 'cafe', 'coffee', 'restaur', 'kawiarn'],
+    aliases: ['кафе', 'кава', 'кофе', 'ресторан', 'cafe', 'coffee', 'restaurant', 'kawiarnia', 'restauracja'],
+  },
+  {
     markers: ['одяг', 'одеж', 'cloth'],
     aliases: ['одяг', 'одежда', 'одежду', 'одежды', 'clothing', 'clothes', 'wear', 'odzież', 'ubrania'],
   },
@@ -83,6 +87,10 @@ const CUSTOM_ALIAS_GROUPS = [
     aliases: ['sale', 'продаж', 'продажа', 'продав', 'sold', 'sprzedaż'],
   },
 ];
+
+const CAFE_MARKERS = CUSTOM_ALIAS_GROUPS[0].markers;
+/** Синоніми «Продуктів», які насправді про заклад, а не про магазин. */
+const CAFE_FOOD_ALIASES = new Set(['кафе', 'ресторан']);
 
 export const inferSmartCategoryAliases = (name) => {
   const normalized = normalize(name);
@@ -149,6 +157,19 @@ export const buildSmartTransactionCategories = ({
 
   for (const row of legacyCategories) addCustom(row, false);
   for (const row of storedCategories) addCustom(row, true);
+
+  // Є власна категорія для кафе — «кафе» й «ресторан» більше не синоніми
+  // «Продуктів». Інакше модель бачила б дві підказки на одне слово, а банк і
+  // чек у ту саму мить клали б каву саме у власну категорію.
+  const hasOwnCafe = Array.from(byId.values()).some(
+    (category) => category.id.startsWith(CUSTOM_CATEGORY_PREFIX)
+      && category.type !== 'income'
+      && normalize(category.name).split(' ').some((word) => CAFE_MARKERS.some((marker) => word.startsWith(marker))),
+  );
+  const food = byId.get('food');
+  if (hasOwnCafe && food) {
+    food.aliases = food.aliases.filter((alias) => !CAFE_FOOD_ALIASES.has(alias));
+  }
   return Array.from(byId.values());
 };
 

@@ -1,4 +1,9 @@
-// Pure parser for receipt OCR text. No I/O, no external deps.
+// Pure parser for receipt OCR text. No I/O. The category comes from the same
+// classifier as bank purchases (bank-category.js), so one shop lands in one
+// category whichever way the purchase got in.
+
+import { resolveBankCategory } from './bank-category.js';
+import { BOT_TRANSACTION_CATEGORIES } from './smart-transaction-categories.js';
 
 const TOTAL_KEYWORDS = [
   'СУМА',
@@ -26,97 +31,37 @@ const TOTAL_KEYWORDS = [
   'ŁĄCZNIE',
 ];
 
-const BRANDED_SHOP_CATEGORY = {
-  атб: 'food',
-  atb: 'food',
-  сільпо: 'food',
-  сильпо: 'food',
-  silpo: 'food',
-  'велика кишеня': 'food',
-  novus: 'food',
-  новус: 'food',
-  metro: 'food',
-  auchan: 'food',
-  ашан: 'food',
-  fora: 'food',
-  фора: 'food',
-  varus: 'food',
-  варус: 'food',
-  megamarket: 'food',
-  мегамаркет: 'food',
-  biedronka: 'food',
-  lidl: 'food',
-  kaufland: 'food',
-  carrefour: 'food',
-  tesco: 'food',
-  żabka: 'food',
-  zabka: 'food',
-  dino: 'food',
-  netto: 'food',
-  stokrotka: 'food',
-  aldi: 'food',
-  lewiatan: 'food',
-  intermarche: 'food',
-  spar: 'food',
-  'delikatesy centrum': 'food',
-  okko: 'transport',
-  окко: 'transport',
-  wog: 'transport',
-  вог: 'transport',
-  shell: 'transport',
-  orlen: 'transport',
-  lotos: 'transport',
-  bp: 'transport',
-  socar: 'transport',
-  упг: 'transport',
-  епіцентр: 'home',
-  эпицентр: 'home',
-  epicentr: 'home',
-  castorama: 'home',
-  'leroy merlin': 'home',
-  леруа: 'home',
-  obi: 'home',
-  ikea: 'home',
-  jysk: 'home',
-  'нова лінія': 'home',
-  rossmann: 'health',
-  россманн: 'health',
-  подорожник: 'health',
-  ананас: 'health',
-  'doc.ua': 'health',
-  hebe: 'health',
-  'super-pharm': 'health',
-  'super pharm': 'health',
-  doz: 'health',
-  gemini: 'health',
-  mcdonald: 'entertainment',
-  макдональдс: 'entertainment',
-  kfc: 'entertainment',
-  'burger king': 'entertainment',
-  starbucks: 'entertainment',
-  subway: 'entertainment',
-  'puzata hata': 'entertainment',
-  'пузата хата': 'entertainment',
-  'aroma kava': 'entertainment',
-  'арома кава': 'entertainment',
-  'львівські круасани': 'entertainment',
-};
+/**
+ * Мережі, за якими в шапці чека впізнається рядок із назвою магазину. Лише
+ * назви: куди класти покупку, вирішує спільний класифікатор.
+ */
+const KNOWN_SHOP_NAMES = [
+  'атб', 'atb', 'сільпо', 'сильпо', 'silpo', 'велика кишеня', 'novus', 'новус', 'metro', 'auchan',
+  'ашан', 'fora', 'фора', 'varus', 'варус', 'megamarket', 'мегамаркет', 'biedronka', 'lidl',
+  'kaufland', 'carrefour', 'tesco', 'żabka', 'zabka', 'dino', 'netto', 'stokrotka', 'aldi',
+  'lewiatan', 'intermarche', 'spar', 'delikatesy centrum', 'okko', 'окко', 'wog', 'вог', 'shell',
+  'orlen', 'lotos', 'bp', 'socar', 'упг', 'епіцентр', 'эпицентр', 'epicentr', 'castorama',
+  'leroy merlin', 'леруа', 'obi', 'ikea', 'jysk', 'нова лінія', 'rossmann', 'россманн',
+  'подорожник', 'ананас', 'doc.ua', 'hebe', 'super-pharm', 'super pharm', 'doz', 'gemini',
+  'mcdonald', 'макдональдс', 'kfc', 'burger king', 'starbucks', 'subway', 'puzata hata',
+  'пузата хата', 'aroma kava', 'арома кава', 'львівські круасани',
+];
 
 const GENERIC_SHOP_HINT_CATEGORY = {
   apteka: 'health',
   аптека: 'health',
   pharmacy: 'health',
-  cafe: 'entertainment',
-  café: 'entertainment',
-  кафе: 'entertainment',
-  restaurant: 'entertainment',
-  ресторан: 'entertainment',
-  pizza: 'entertainment',
-  піца: 'entertainment',
-  пицца: 'entertainment',
-  sushi: 'entertainment',
-  суші: 'entertainment',
-  суши: 'entertainment',
+  cafe: 'cafe',
+  café: 'cafe',
+  кафе: 'cafe',
+  restaurant: 'cafe',
+  ресторан: 'cafe',
+  pizza: 'cafe',
+  піца: 'cafe',
+  пицца: 'cafe',
+  sushi: 'cafe',
+  суші: 'cafe',
+  суши: 'cafe',
 };
 
 const ITEM_KEYWORD_CATEGORY = {
@@ -239,7 +184,7 @@ const ITEM_KEYWORD_CATEGORY = {
     'świec',
     'kubek',
   ],
-  entertainment: [
+  cafe: [
     'кава',
     'кофе',
     'coffee',
@@ -257,14 +202,22 @@ const ITEM_KEYWORD_CATEGORY = {
   ],
 };
 
-const KNOWN_CATEGORY_IDS = new Set([
-  'food',
-  'transport',
-  'home',
-  'entertainment',
-  'health',
-  'other_expense',
-]);
+/**
+ * Куди веде кожна група ключових слів — у форматі спільного класифікатора.
+ * Кава й піца з чека — це кафе: власне «Кафе» людини, а без нього «Продукти»,
+ * як і для банківської покупки в тому самому закладі. Раніше чек клав їх у
+ * «Розваги», і одна кава мала дві категорії залежно від того, як її записали.
+ */
+const BUCKET_TARGETS = {
+  food: ['food'],
+  transport: ['transport'],
+  home: ['home'],
+  health: ['health'],
+  cafe: ['kind:cafe', 'food'],
+};
+
+/** Вбудовані категорії витрат — коли список людини не передали (тести, збій читання). */
+const DEFAULT_EXPENSE_CATEGORIES = BOT_TRANSACTION_CATEGORIES.filter((c) => c.type === 'expense');
 
 const TOTAL_KEYWORDS_FOLDED = TOTAL_KEYWORDS.map((k) => foldText(k)).sort((a, b) => b.length - a.length);
 const MONEY_TOKEN_RE = /\d{1,3}(?:[\s\u00A0]\d{3})+(?:[.,]\d{1,2})?|\d+[.,]\d{1,2}|\d+/g;
@@ -356,13 +309,12 @@ const normalizeLines = (text) =>
     moneyTokens: extractMoneyTokens(line),
   }));
 
-const getBrandedShopCategoryId = (shop) => {
+const KNOWN_SHOP_NAMES_FOLDED = KNOWN_SHOP_NAMES.map((name) => foldText(name));
+
+const isKnownShopName = (shop) => {
   const folded = foldText(shop);
-  if (!folded) return null;
-  for (const [key, categoryId] of Object.entries(BRANDED_SHOP_CATEGORY)) {
-    if (folded.includes(foldText(key))) return categoryId;
-  }
-  return null;
+  if (!folded) return false;
+  return KNOWN_SHOP_NAMES_FOLDED.some((name) => folded.includes(name));
 };
 
 const getSoftShopHintCategoryId = (shop) => {
@@ -400,7 +352,7 @@ const looksLikeDateLine = (line) => DATE_RE.test(String(line ?? ''));
 const looksLikeGenericShopWord = (line) => {
   const folded = foldText(line);
   if (!folded) return false;
-  return Boolean(getSoftShopHintCategoryId(folded)) && !getBrandedShopCategoryId(folded);
+  return Boolean(getSoftShopHintCategoryId(folded)) && !isKnownShopName(folded);
 };
 
 const looksLikeShopFallback = (line) => {
@@ -619,7 +571,7 @@ export const extractShop = (text) => {
   const head = lines.slice(0, 8);
   for (const line of head) {
     if (isAddressLike(line.text)) continue;
-    if (getBrandedShopCategoryId(line.text)) return prettifyShopName(line.text);
+    if (isKnownShopName(line.text)) return prettifyShopName(line.text);
   }
   for (const line of head) {
     if (!looksLikeShopFallback(line)) continue;
@@ -630,15 +582,14 @@ export const extractShop = (text) => {
 
 export const extractItems = (text) => extractItemsFromLines(normalizeLines(text));
 
-export const pickCategoryId = (shop, items) => {
-  const brandedCategory = getBrandedShopCategoryId(shop);
-  if (brandedCategory) return brandedCategory;
-  const scores = { food: 0, transport: 0, home: 0, health: 0, entertainment: 0 };
+/** Що каже вміст чека: позиції й загальне слово в шапці («Кафе», «Аптека»). */
+const contentHintsFor = (shop, items) => {
+  const scores = Object.fromEntries(Object.keys(BUCKET_TARGETS).map((bucket) => [bucket, 0]));
   const itemsText = (items ?? []).map((item) => foldText(item?.name ?? '')).join(' ');
   if (itemsText) {
-    for (const [cat, words] of Object.entries(ITEM_KEYWORD_CATEGORY)) {
+    for (const [bucket, words] of Object.entries(ITEM_KEYWORD_CATEGORY)) {
       for (const word of words) {
-        if (matchKeywordInText(itemsText, word)) scores[cat] += 1;
+        if (matchKeywordInText(itemsText, word)) scores[bucket] += 1;
       }
     }
   }
@@ -646,17 +597,34 @@ export const pickCategoryId = (shop, items) => {
   if (softShopHint) scores[softShopHint] += 1;
   let best = null;
   let bestScore = 0;
-  for (const [cat, score] of Object.entries(scores)) {
+  for (const [bucket, score] of Object.entries(scores)) {
     if (score > bestScore) {
-      best = cat;
+      best = bucket;
       bestScore = score;
     }
   }
-  if (best && KNOWN_CATEGORY_IDS.has(best)) return best;
-  return 'other_expense';
+  return best ? BUCKET_TARGETS[best] : [];
 };
 
-export const parseReceipt = (text) => {
+/**
+ * Категорія чека тим самим ланцюжком, що й банківська покупка: правило людини
+ * для цього магазину, відома мережа, її власна категорія потрібного виду, і
+ * лише потім — здогад за позиціями.
+ *
+ * @param context.categories категорії людини (вбудовані й власні); без них —
+ *   лише вбудовані.
+ * @param context.rules вивчені правила `ключ торговця -> id`.
+ */
+export const pickCategoryId = (shop, items, { categories, rules } = {}) =>
+  resolveBankCategory({
+    merchant: shop ?? '',
+    type: 'expense',
+    contentHints: contentHintsFor(shop, items),
+    rules: rules ?? {},
+    categories: Array.isArray(categories) && categories.length > 0 ? categories : DEFAULT_EXPENSE_CATEGORIES,
+  }).categoryId;
+
+export const parseReceipt = (text, categoryContext = {}) => {
   const safeText = typeof text === 'string' ? text : '';
   const lines = normalizeLines(safeText);
   const shop = extractShop(safeText);
@@ -691,7 +659,7 @@ export const parseReceipt = (text) => {
   const items = rawItems.filter((item) => item.amount > 0 && item.amount <= totalCap);
   if (rawItems.length > 0 && items.length === 0) reviewFlags.push('items_filtered');
 
-  const categoryId = pickCategoryId(shop ?? '', items);
+  const categoryId = pickCategoryId(shop ?? '', items, categoryContext);
   return {
     shop,
     total: Number.isFinite(total) ? Number(total) : null,

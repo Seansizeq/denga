@@ -93,3 +93,25 @@ describe('Telegram smart transaction category catalog', () => {
     });
   });
 });
+
+describe('власна категорія для кафе', () => {
+  const cafeId = 'custom:%D0%9A%D0%B0%D0%B2%D0%B0|Coffee|%23000';
+
+  it('забирає «кафе» й «ресторан» у «Продуктів», як це роблять банк і чек', () => {
+    const categories = buildSmartTransactionCategories({
+      storedCategories: [{ id: cafeId, name: 'Кава', type: 'expense' }],
+    });
+    const food = categories.find((c) => c.id === 'food');
+    const cafe = categories.find((c) => c.id === cafeId);
+    expect(food.aliases).not.toContain('кафе');
+    expect(food.aliases).not.toContain('ресторан');
+    expect(food.aliases).toContain('продукти');
+    expect(cafe.aliases).toEqual(expect.arrayContaining(['кафе', 'ресторан']));
+    expect(preferExplicitCategory(genericExpense, { text: 'кафе 120', categories }).categoryId).toBe(cafeId);
+  });
+
+  it('без неї «кафе» лишається в «Продуктах»', () => {
+    const food = buildSmartTransactionCategories().find((c) => c.id === 'food');
+    expect(food.aliases).toContain('кафе');
+  });
+});

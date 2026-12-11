@@ -190,6 +190,34 @@ describe('resolveBankCategory', () => {
     expect(result).toMatchObject({ categoryId: 'transport', source: 'brand' });
   });
 
+  it('впізнає українські мережі, які досі знав лише скан чека', () => {
+    const withHome = [...CATEGORIES, { id: 'home', name: 'Житло', type: 'expense' }];
+    expect(resolveBankCategory({ merchant: 'Пузата Хата', categories: withHome }).categoryId).toBe('food');
+    expect(resolveBankCategory({ merchant: 'ЕПІЦЕНТР К', categories: withHome }).categoryId).toBe('home');
+    expect(resolveBankCategory({ merchant: 'ОККО АЗК', categories: withHome }).categoryId).toBe('transport');
+  });
+
+  it('аптечно-косметична мережа без власної «Краси» йде у «Здоровʼя», а не в «Інше»', () => {
+    expect(resolveBankCategory({ merchant: 'HEBE 123', categories: CATEGORIES }).categoryId).toBe('health');
+    const own = [...CATEGORIES, { id: 'custom:beauty', name: 'Косметика', type: 'expense' }];
+    expect(resolveBankCategory({ merchant: 'HEBE 123', categories: own }).categoryId).toBe('custom:beauty');
+  });
+
+  it('здогад за вмістом покупки йде після всього, що відомо про торговця', () => {
+    const own = [...CATEGORIES, { id: 'custom:cafe', name: 'Кафе', type: 'expense' }];
+    expect(resolveBankCategory({ merchant: 'Bistro u Jana', contentHints: ['kind:cafe', 'food'], categories: own }))
+      .toMatchObject({ categoryId: 'custom:cafe', source: 'content' });
+    expect(resolveBankCategory({ merchant: 'Bistro u Jana', contentHints: ['kind:cafe', 'food'], categories: CATEGORIES }))
+      .toMatchObject({ categoryId: 'food', source: 'content' });
+    // Мережа й правило людини точніші за вміст.
+    expect(resolveBankCategory({ merchant: 'ORLEN 12', contentHints: ['food'], categories: CATEGORIES }).categoryId)
+      .toBe('transport');
+    expect(
+      resolveBankCategory({ merchant: 'Bistro u Jana', contentHints: ['food'], rules: { 'bistro u jana': 'health' }, categories: CATEGORIES })
+        .categoryId,
+    ).toBe('health');
+  });
+
   it('у таблиці MCC немає кодів поза межами ISO 18245', () => {
     for (const code of Object.keys(MCC_CATEGORY)) {
       expect(Number(code)).toBeGreaterThanOrEqual(1000);
