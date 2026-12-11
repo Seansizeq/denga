@@ -51,7 +51,7 @@ describe('AssetRing segment selection', () => {
 
   it('shows the total until a segment is picked, then that segment, and back on a second tap', () => {
     render(<AssetRing segments={segments} />);
-    const center = screen.getByTestId('asset-ring-center');
+    const center = screen.getByTestId('donut-ring-center');
 
     expect(center.textContent).toContain('balance.accountsTotalAssets');
     expect(center.textContent).toContain('$200');
@@ -72,7 +72,7 @@ describe('AssetRing segment selection', () => {
 
   it('drops the pick when its segment is hidden and says how many are left out of the sum', () => {
     render(<AssetRing segments={segments} />);
-    const center = screen.getByTestId('asset-ring-center');
+    const center = screen.getByTestId('donut-ring-center');
 
     fireEvent.click(screen.getByRole('button', { name: /^Cards/ }));
     fireEvent.click(screen.getByRole('button', { name: 'stats.hideCategory: Cards' }));

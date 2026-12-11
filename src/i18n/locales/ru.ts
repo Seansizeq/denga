@@ -46,7 +46,6 @@ const dictionary: Dict = {
     accountsEmptyHint: 'Нажмите «Добавить счёт», чтобы создать первый',
     accountsTotalAssets: 'Всего активов',
     accountsRingShare: 'портфеля',
-    accountsRingHint: 'Коснитесь сегмента, чтобы увидеть детали',
     accountsRingHidden: 'Скрыто: {count} · не входит в сумму',
     accountTypeTitle: 'Тип счёта',
     accountNewTitle: 'Новый счёт',

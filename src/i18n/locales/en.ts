@@ -46,7 +46,6 @@ const dictionary: Dict = {
     accountsEmptyHint: 'Tap "Add account" to create the first one',
     accountsTotalAssets: 'Total assets',
     accountsRingShare: 'of portfolio',
-    accountsRingHint: 'Tap a segment to see details',
     accountsRingHidden: 'Hidden: {count} · not in the total',
     accountTypeTitle: 'Account type',
     accountNewTitle: 'New account',

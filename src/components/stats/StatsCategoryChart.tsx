@@ -1,10 +1,11 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ChevronRight, Eye, EyeOff } from 'lucide-react';
 import { useTranslation } from '../../i18n/LanguageContext';
 import { formatCurrency } from '../../utils/formatters';
 import type { CategoryBudget } from '../../api/client';
 import type { CategoryTotal } from '../../hooks/useStatsAggregates';
 import { usePersistedHiddenIds } from '../../hooks/usePersistedHiddenIds';
+import DonutRing from '../ui/DonutRing';
 import { resolveCategoryDisplay } from './categoryDisplay';
 import styles from '../../pages/Stats.module.css';
 
@@ -44,40 +45,49 @@ const StatsCategoryChart: React.FC<StatsCategoryChartProps> = ({
   const topRow = visibleRows[0];
   const topPercent = total > 0 && topRow ? Math.round((topRow.total / total) * 100) : 0;
 
-  const donutBackground = useMemo(() => {
-    if (!total) return 'conic-gradient(var(--bg-card-light) 0deg 360deg)';
-    if (visibleRows.length === 1) return `conic-gradient(${visibleRows[0].color} 0deg 360deg)`;
-    let acc = 0;
-    const segments = visibleRows
-      .map((row) => {
-        const start = (acc / total) * 360;
-        acc += row.total;
-        const end = (acc / total) * 360;
-        return `${row.color} ${start.toFixed(2)}deg ${end.toFixed(2)}deg`;
-      })
-      .join(', ');
-    return `conic-gradient(${segments})`;
-  }, [visibleRows, total]);
+  // Тап по дузі показує її категорію в центрі; рядок легенди, як і раніше, веде в історію.
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  const picked = total > 0 ? visibleRows.find((row) => row.id === pickedId) ?? null : null;
+  const pickArc = (id: string) => setPickedId((current) => (current === id ? null : id));
+  const toggleVisibility = (id: string) => {
+    // Схована категорія перестає бути вибраною: показана знову, вона не повертається виділеною.
+    if (!hiddenIds.has(id) && pickedId === id) setPickedId(null);
+    toggleHidden(id);
+  };
+  const pickedAmount = picked ? formatCurrency(picked.total, locale, displayCurrency) : '';
 
   return (
     <div className={styles.chartCard}>
       <div className={styles.donutWrap}>
-        <div className={styles.donut} style={{ background: donutBackground }}>
-          <div className={styles.donutInner}>
-            {topRow ? (
-              <>
-                <span className={styles.donutValue}>{topPercent}%</span>
-                <span className={styles.donutLabel}>{topRow.name}</span>
-              </>
-            ) : (
-              <span className={styles.donutValue}>0%</span>
-            )}
-            <span className={styles.donutSubLabel}>
-              {visibleRows.length} {t('stats', 'categoriesWord')} · {visibleTransactionCount}{' '}
-              {t('stats', 'transactions')}
-            </span>
-          </div>
-        </div>
+        <DonutRing
+          segments={visibleRows.map((row) => ({ id: row.id, amount: row.total, color: row.color }))}
+          pickedId={picked?.id ?? null}
+          onPick={pickArc}
+        >
+          {picked ? (
+            <>
+              <span className={styles.donutLabel}>
+                <span className={styles.donutLabelDot} style={{ backgroundColor: picked.color }} />
+                {picked.name}
+              </span>
+              <span className={styles.donutAmount} style={{ ['--value-len' as string]: pickedAmount.length }}>
+                {pickedAmount}
+              </span>
+              <span className={styles.donutSubLabel}>
+                {Math.round((picked.total / total) * 100)}% · {picked.count} {t('stats', 'transactions')}
+              </span>
+            </>
+          ) : (
+            <>
+              <span className={styles.donutValue}>{topRow ? `${topPercent}%` : '0%'}</span>
+              {topRow && <span className={styles.donutLabel}>{topRow.name}</span>}
+              <span className={styles.donutSubLabel}>
+                {visibleRows.length} {t('stats', 'categoriesWord')} · {visibleTransactionCount}{' '}
+                {t('stats', 'transactions')}
+              </span>
+            </>
+          )}
+        </DonutRing>
       </div>
 
       <ul className={styles.legendList}>
@@ -116,7 +126,7 @@ const StatsCategoryChart: React.FC<StatsCategoryChartProps> = ({
                 <button
                   type="button"
                   className={styles.legendVisibilityBtn}
-                  onClick={() => toggleHidden(row.id)}
+                  onClick={() => toggleVisibility(row.id)}
                   aria-label={`${t('stats', isHidden ? 'showCategory' : 'hideCategory')}: ${row.name}`}
                   title={t('stats', isHidden ? 'showCategory' : 'hideCategory')}
                 >
