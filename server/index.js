@@ -202,6 +202,14 @@ import {
   setMonobankWebhook,
   statementToEntry,
 } from './monobank.js';
+import {
+  AccountGroupError,
+  createAccountGroup,
+  deleteAccountGroup,
+  listAccountGroups,
+  resolveGroupIdForAccount,
+  updateAccountGroup,
+} from './account-groups.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -586,6 +594,11 @@ const assertTransactionPreconditions = async (
  * загального обробника.
  */
 const sendIfRefused = (res, error) => {
+  // Відмова групи — того самого роду: перевірка під локом, що відкочує запис.
+  if (error instanceof AccountGroupError) {
+    res.status(error.status).json({ error: error.message, code: error.code });
+    return true;
+  }
   if (!(error instanceof TransactionRefused)) return false;
   const { status, ...body } = error.payload;
   res.status(status).json(body);
@@ -7319,6 +7332,7 @@ const ACCOUNTS_SELECT = `
     debt_initial_amount AS debtInitialAmount,
     debt_created_at AS debtCreatedAt,
     closed_at AS closedAt,
+    group_id AS groupId,
     updatedAt
   FROM account_portfolio
   WHERE user_id = ?
@@ -7332,6 +7346,30 @@ const readAccounts = (dbConn, userId) => dbConn.all(ACCOUNTS_SELECT, [userId]);
 app.get('/api/accounts', async (req, res) => {
   res.json(await readAccounts(db, req.authUserId));
 });
+
+/** Свої групи рахунків: див. `account-groups.js`. */
+app.get('/api/account-groups', async (req, res) => {
+  res.json(await listAccountGroups(db, req.authUserId));
+});
+
+const handleAccountGroupWrite = (status, write) => async (req, res) => {
+  try {
+    const result = await withTransaction(db, (tx) => write(tx, req.authUserId, req));
+    res.status(status).json(result);
+  } catch (error) {
+    if (sendIfRefused(res, error)) return;
+    throw error;
+  }
+};
+
+const readGroupInput = (req) => ({ name: req.body?.name, color: req.body?.color });
+
+app.post('/api/account-groups', handleAccountGroupWrite(201, (tx, userId, req) =>
+  createAccountGroup(tx, userId, readGroupInput(req))));
+app.put('/api/account-groups/:id', handleAccountGroupWrite(200, (tx, userId, req) =>
+  updateAccountGroup(tx, userId, req.params.id, readGroupInput(req))));
+app.delete('/api/account-groups/:id', handleAccountGroupWrite(200, (tx, userId, req) =>
+  deleteAccountGroup(tx, userId, req.params.id)));
 
 /**
  * Спільний знімок: транзакції й рахунки одним запитом, з ETag.
@@ -7359,12 +7397,13 @@ app.get('/api/sync', async (req, res) => {
     return;
   }
 
-  const [transactions, accounts] = await Promise.all([
+  const [transactions, accounts, accountGroups] = await Promise.all([
     db.all(
       `SELECT * FROM transactions WHERE user_id = ? ${TRANSACTIONS_ORDER} LIMIT ?`,
       [userId, SYNC_TRANSACTION_LIMIT + 1],
     ),
     readAccounts(db, userId),
+    listAccountGroups(db, userId),
   ]);
 
   // Просимо на один більше, ніж віддамо: так дізнаємось, чи є старіші, не
@@ -7377,6 +7416,7 @@ app.get('/api/sync', async (req, res) => {
     transactions: hasMore ? transactions.slice(0, SYNC_TRANSACTION_LIMIT) : transactions,
     hasMoreTransactions: hasMore,
     accounts,
+    accountGroups,
   });
 });
 
@@ -7549,14 +7589,16 @@ app.post('/api/accounts', async (req, res) => {
         accountKey = createAccountKey(userId, name);
       }
 
+      const groupId = await resolveGroupIdForAccount(tx, userId, { groupId: req.body?.groupId ?? null, section });
+
       // Борг із рахунком грошей стартує з нуля, а суму приносить сам переказ:
       // картка й борг рухаються разом, і в історії видно, звідки гроші.
       const openingAmount = funded ? 0 : primaryAmount;
       const now = new Date().toISOString();
       await tx.run(
         `INSERT INTO account_portfolio
-         (account_key, user_id, section, sort_index, name, primary_amount, primary_currency, sub_text, icon_tone, badge, debt_phrase, icon_key, debt_direction, debt_initial_amount, debt_created_at, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (account_key, user_id, section, sort_index, name, primary_amount, primary_currency, sub_text, icon_tone, badge, debt_phrase, icon_key, debt_direction, debt_initial_amount, debt_created_at, group_id, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           accountKey,
           userId,
@@ -7573,6 +7615,7 @@ app.post('/api/accounts', async (req, res) => {
           debtDirection,
           section === 'debt' ? primaryAmount : null,
           section === 'debt' ? now : null,
+          groupId,
           now,
         ]
       );
@@ -7614,6 +7657,7 @@ app.post('/api/accounts', async (req, res) => {
            debt_direction AS debtDirection,
            debt_initial_amount AS debtInitialAmount,
            debt_created_at AS debtCreatedAt,
+           group_id AS groupId,
            updatedAt
          FROM account_portfolio
          WHERE user_id = ? AND account_key = ?
@@ -7696,6 +7740,7 @@ app.put('/api/accounts/:key', async (req, res) => {
       debt_direction AS debtDirection,
       debt_initial_amount AS debtInitialAmount,
       debt_created_at AS debtCreatedAt,
+      group_id AS groupId,
       updatedAt
     FROM account_portfolio
     WHERE user_id = ? AND account_key = ?
@@ -7709,7 +7754,7 @@ app.put('/api/accounts/:key', async (req, res) => {
       const now = new Date().toISOString();
       const existing = await tx.get(
         `SELECT account_key AS accountKey, section, primary_amount AS primaryAmount, primary_currency AS primaryCurrency,
-                debt_direction AS debtDirection
+                debt_direction AS debtDirection, group_id AS groupId
          FROM account_portfolio
          WHERE user_id = ? AND account_key = ?
          LIMIT 1`,
@@ -7779,6 +7824,7 @@ app.put('/api/accounts/:key', async (req, res) => {
              debt_phrase = ?,
              icon_key = ?,
              debt_direction = ?,
+             group_id = ?,
              updatedAt = ?
          WHERE user_id = ? AND account_key = ?`,
         [
@@ -7793,6 +7839,11 @@ app.put('/api/accounts/:key', async (req, res) => {
           section === 'debt' ? legacyDebtPhraseForDirection(debtDirection) : null,
           iconKey,
           debtDirection,
+          await resolveGroupIdForAccount(tx, userId, {
+            groupId: req.body?.groupId,
+            section,
+            currentGroupId: existing.groupId,
+          }),
           now,
           userId,
           accountKey,
