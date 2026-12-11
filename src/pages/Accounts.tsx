@@ -10,6 +10,14 @@ import AccountEditSheet, {
 } from '../components/ui/AccountEditSheet';
 import DebtDetailSheet from '../components/ui/DebtDetailSheet';
 import SectionPickerSheet, { type PickableSection } from '../components/ui/SectionPickerSheet';
+import AccountGroupSheet from '../components/ui/AccountGroupSheet';
+import {
+  createAccountGroup,
+  deleteAccountGroup,
+  updateAccountGroup,
+  type AccountGroupInput,
+} from '../api/accountGroups';
+import { resolveAccountGroup, splitByGroup, type AccountGroup } from '../utils/accountGroups';
 import AssetRing from '../components/ui/AssetRing';
 import RowSkeleton from '../components/ui/RowSkeleton';
 import { usePortfolio } from '../context/PortfolioContext';
@@ -53,6 +61,8 @@ type PortfolioAccountRow = {
   debtCreatedAt: string | null;
   /** Коли рахунок закрили; `null` — він ще в гаманці. */
   closedAt: string | null;
+  /** Своя група, під якою рахунок стоїть у гаманці. */
+  groupId: string | null;
 };
 
 const isPortfolioSection = (v: string): v is PortfolioSection =>
@@ -81,6 +91,7 @@ const parsePortfolioRow = (raw: unknown): PortfolioAccountRow | null => {
   const debtCreatedAt = section === 'debt' && typeof r.debtCreatedAt === 'string' ? r.debtCreatedAt : null;
   const closedAt = isAccountClosed(r) ? String(r.closedAt).trim() : null;
   const iconKey = typeof r.iconKey === 'string' && r.iconKey.trim() ? r.iconKey.trim() : null;
+  const groupId = typeof r.groupId === 'string' && r.groupId.trim() ? r.groupId.trim() : null;
   const iconRaw = typeof r.iconTone === 'string' ? r.iconTone.trim() : 'neutral';
   const iconTone: IconTone = ['bank', 'cash', 'crypto', 'stocks', 'debt', 'goal', 'neutral'].includes(iconRaw)
     ? (iconRaw as IconTone)
@@ -100,6 +111,7 @@ const parsePortfolioRow = (raw: unknown): PortfolioAccountRow | null => {
     debtInitialAmount,
     debtCreatedAt,
     closedAt,
+    groupId,
   };
 };
 
@@ -122,12 +134,17 @@ const mapPortfolioToEditable = (r: PortfolioAccountRow): EditableAccount | null 
   iconKey: r.iconKey ?? '',
   debtDirection: r.debtDirection ?? 'owed_to_me',
   closedAt: r.closedAt,
+  groupId: r.groupId,
   };
 };
 
-const createEmptyAccount = (section: EditableSection, existing: readonly PortfolioAccountRow[]): EditableAccount => {
+const createEmptyAccount = (
+  section: EditableSection,
+  existing: readonly PortfolioAccountRow[],
+  groupId: string | null = null,
+): EditableAccount => {
   const maxSort = existing
-    .filter((r) => r.section === section)
+    .filter((r) => r.section === section && (groupId === null || r.groupId === groupId))
     .reduce((max, r) => Math.max(max, r.sortIndex), 0);
   return {
     accountKey: '',
@@ -142,6 +159,7 @@ const createEmptyAccount = (section: EditableSection, existing: readonly Portfol
     iconKey: '',
     debtDirection: section === 'debt' ? 'owed_to_me' : null,
     closedAt: null,
+    groupId,
   };
 };
 
@@ -172,12 +190,14 @@ const Accounts: React.FC = () => {
   const navigate = useNavigate();
   const { t, locale, displayCurrency } = useTranslation();
   const { convert } = useDenominationRates();
-  const { accounts, accountsLoaded, refreshAccounts } = usePortfolio();
+  const { accounts, accountGroups, accountsLoaded, refreshAccounts } = usePortfolio();
   const { transactions, refreshTransactions } = useTransactions();
   const [picking, setPicking] = useState(false);
   const [editing, setEditing] = useState<EditableAccount | null>(null);
   // Ключ, а не знімок рядка: після запису картка боргу бачить свіжий баланс.
   const [debtDetailKey, setDebtDetailKey] = useState<string | null>(null);
+  // Шторка своєї групи: `null` — закрита, `{ group: null }` — нова група.
+  const [groupSheet, setGroupSheet] = useState<{ group: AccountGroup | null } | null>(null);
 
   const allAccounts = useMemo<readonly PortfolioAccountRow[]>(
     () => accounts.map(parsePortfolioRow).filter((r): r is PortfolioAccountRow => Boolean(r)),
@@ -208,6 +228,48 @@ const Accounts: React.FC = () => {
     (section: PickableSection) => setEditing(createEmptyAccount(section, portfolio)),
     [portfolio],
   );
+
+  // Рахунки своїх груп стоять окремими розділами; у вбудованих — решта.
+  const grouped = useMemo(() => splitByGroup(portfolio, accountGroups), [portfolio, accountGroups]);
+  const groupsById = useMemo(() => new Map(accountGroups.map((g) => [g.id, g])), [accountGroups]);
+
+  /** Новий рахунок у своїй групі — це звичайні гроші, тож тип у нього банківський. */
+  const handlePickGroup = useCallback(
+    (groupId: string) => setEditing(createEmptyAccount('bank', portfolio, groupId)),
+    [portfolio],
+  );
+
+  const handleSaveGroup = useCallback(
+    async (input: AccountGroupInput) => {
+      const current = groupSheet?.group ?? null;
+      if (current) {
+        await updateAccountGroup(current.id, input);
+        await refreshAccounts();
+        setGroupSheet(null);
+        return;
+      }
+      const created = await createAccountGroup(input);
+      await refreshAccounts();
+      setGroupSheet(null);
+      // Групу заводять, щоб покласти в неї рахунок: форма відкривається одразу.
+      setEditing(createEmptyAccount('bank', portfolio, created.id));
+    },
+    [groupSheet, portfolio, refreshAccounts],
+  );
+
+  const handleDeleteGroup = useCallback(async () => {
+    const current = groupSheet?.group;
+    if (!current) return;
+    await deleteAccountGroup(current.id);
+    await refreshAccounts();
+    setGroupSheet(null);
+  }, [groupSheet, refreshAccounts]);
+
+  const groupAccountCount = useMemo(() => {
+    const id = groupSheet?.group?.id;
+    if (!id) return 0;
+    return allAccounts.filter((r) => resolveAccountGroup(r, groupsById)?.id === id).length;
+  }, [groupSheet, allAccounts, groupsById]);
 
   const sections = useMemo(() => {
     type Row = {
@@ -255,12 +317,12 @@ const Accounts: React.FC = () => {
           } satisfies Row;
         });
 
-    const rowsFor = (key: PortfolioSection, direction?: DebtDirection) =>
-      buildRows(portfolio.filter((r) => r.section === key && (!direction || r.debtDirection === direction)));
+    const inSection = (key: PortfolioSection, direction?: DebtDirection) =>
+      grouped.ungrouped.filter((r) => r.section === key && (!direction || r.debtDirection === direction));
+    const rowsFor = (key: PortfolioSection, direction?: DebtDirection) => buildRows(inSection(key, direction));
     const closedRows = buildRows(closedAccounts);
 
-    const sumSectionFiat = (key: PortfolioSection, direction?: DebtDirection) => {
-      const list = portfolio.filter((r) => r.section === key && (!direction || r.debtDirection === direction));
+    const sumFiat = (list: readonly PortfolioAccountRow[]) => {
       if (!list.length) return formatGroupAmount(0, displayCurrency, locale);
       let priced = 0;
       const sumDisplay = list.reduce((a, r) => {
@@ -274,6 +336,17 @@ const Accounts: React.FC = () => {
       if (priced === 0) return '—';
       return formatGroupAmount(sumDisplay, displayCurrency, locale);
     };
+    const sumSectionFiat = (key: PortfolioSection, direction?: DebtDirection) => sumFiat(inSection(key, direction));
+
+    const groupSections = grouped.byGroup.map(({ group, rows }) => ({
+      id: `group:${group.id}`,
+      title: group.name,
+      total: sumFiat(rows),
+      variant: 'strip' as const,
+      collapsible: true,
+      defaultOpen: true,
+      rows: buildRows(rows),
+    }));
 
     return [
       {
@@ -294,6 +367,7 @@ const Accounts: React.FC = () => {
         defaultOpen: true,
         rows: rowsFor('cash'),
       },
+      ...groupSections,
       {
         id: 'crypto',
         title: t('balance', 'sectionCrypto'),
@@ -352,13 +426,14 @@ const Accounts: React.FC = () => {
         rows: closedRows,
       },
     ];
-  }, [portfolio, closedAccounts, t, convert, displayCurrency, locale]);
+  }, [grouped, closedAccounts, t, convert, displayCurrency, locale]);
 
   const ringSegments = useMemo(() => {
+    const sumRows = (list: readonly PortfolioAccountRow[]): number =>
+      list.reduce((a, r) => a + (convert(r.primaryAmount, r.primaryCurrency, displayCurrency) ?? 0), 0);
     const sumNumeric = (key: PortfolioSection, direction?: DebtDirection): number =>
-      portfolio
-        .filter((r) => r.section === key && (!direction || r.debtDirection === direction))
-        .reduce((a, r) => a + (convert(r.primaryAmount, r.primaryCurrency, displayCurrency) ?? 0), 0);
+      sumRows(grouped.ungrouped.filter((r) => r.section === key && (!direction || r.debtDirection === direction)));
+    const groupTotals = new Map(grouped.byGroup.map(({ group, rows }) => [`group:${group.id}`, { group, amount: sumRows(rows) }]));
 
     // Debts owed to me are a receivable asset and count toward the ring; debts I owe are
     // a liability and never contribute a slice (see the liability line rendered under the ring).
@@ -368,12 +443,13 @@ const Accounts: React.FC = () => {
       .map((s) => ({
         id: s.id,
         label: s.title,
-        amount: s.id === 'debt-owed-to-me' ? sumNumeric('debt', 'owed_to_me') : sumNumeric(s.id as PortfolioSection),
-        color: SECTION_COLORS[s.id] ?? '#8E8E93',
+        amount: groupTotals.get(s.id)?.amount
+          ?? (s.id === 'debt-owed-to-me' ? sumNumeric('debt', 'owed_to_me') : sumNumeric(s.id as PortfolioSection)),
+        color: groupTotals.get(s.id)?.group.color ?? SECTION_COLORS[s.id] ?? '#8E8E93',
       }))
       .filter((s) => s.amount > 0)
       .sort((a, b) => b.amount - a.amount);
-  }, [portfolio, sections, convert, displayCurrency]);
+  }, [grouped, sections, convert, displayCurrency]);
 
   const owedByMeTotal = useMemo(() => {
     return portfolio
@@ -464,6 +540,11 @@ const Accounts: React.FC = () => {
           badge: next.badge,
           iconKey: (next.iconKey ?? '').trim() || null,
           debtDirection: next.section === 'debt' ? next.debtDirection : null,
+          // Група їде лише змінена: без поля сервер лишає ту, що є. Інакше форма
+          // зі старим кешем груп могла б тихо вийняти рахунок із групи.
+          ...(isCreate || (next.groupId ?? null) !== (editing?.groupId ?? null)
+            ? { groupId: next.groupId ?? null }
+            : {}),
           // Новий борг може одразу забрати гроші з картки (чи покласти на неї).
           ...(isCreate && next.section === 'debt' && next.fundingAccountKey
             ? { fundingAccountKey: next.fundingAccountKey }
@@ -484,7 +565,7 @@ const Accounts: React.FC = () => {
       // Борг із рахунком грошей записав і переказ — історія має його показати.
       if (isCreate && next.section === 'debt' && next.fundingAccountKey) await refreshTransactions();
     },
-    [refreshAccounts, refreshTransactions],
+    [editing, refreshAccounts, refreshTransactions],
   );
 
   const handleDeleteAccount = useCallback(
@@ -566,7 +647,21 @@ const Accounts: React.FC = () => {
         open={picking}
         onClose={() => setPicking(false)}
         onSelect={handlePickSection}
+        groups={accountGroups}
+        onSelectGroup={handlePickGroup}
+        onCreateGroup={() => setGroupSheet({ group: null })}
+        onEditGroup={(group) => setGroupSheet({ group })}
       />
+      {groupSheet ? (
+        <AccountGroupSheet
+          key={groupSheet.group?.id ?? 'new'}
+          group={groupSheet.group}
+          accountCount={groupAccountCount}
+          onClose={() => setGroupSheet(null)}
+          onSave={handleSaveGroup}
+          onDelete={groupSheet.group ? handleDeleteGroup : undefined}
+        />
+      ) : null}
       {debtDetail ? (
         <DebtDetailSheet
           key={debtDetail.accountKey}
@@ -584,6 +679,7 @@ const Accounts: React.FC = () => {
         <AccountEditSheet
           key={editing.accountKey}
           initial={editing}
+          groups={accountGroups}
           fundingAccounts={cashAccounts}
           hasOperations={Boolean(editing.accountKey) && accountsWithOperations.has(editing.accountKey.toLowerCase())}
           onClose={() => setEditing(null)}

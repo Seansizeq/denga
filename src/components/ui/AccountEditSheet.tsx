@@ -13,6 +13,7 @@ import {
 } from '../../utils/denomination';
 import { AccountRowAvatar } from './AccountRowAvatar';
 import { showAppConfirm } from '../../utils/notify';
+import { isMoneySection, type AccountGroup } from '../../utils/accountGroups';
 import FormSheet from './FormSheet';
 import styles from './FormSheet.module.css';
 
@@ -32,6 +33,8 @@ export type EditableAccount = {
   debtDirection: 'owed_to_me' | 'owed_by_me' | null;
   /** Коли рахунок закрили; `null` — він ще в гаманці. */
   closedAt?: string | null;
+  /** Своя група, під якою рахунок стоїть у гаманці; лише для банку й готівки. */
+  groupId?: string | null;
   /**
    * Лише для нового боргу: рахунок, з якого пішли (чи на який прийшли) гроші.
    * Тоді борг заводиться разом із переказом, і картка рухається теж.
@@ -87,6 +90,8 @@ export class AccountSaveError extends Error {
 
 interface AccountEditSheetProps {
   initial: EditableAccount;
+  /** Свої групи: банк і готівку можна покласти в будь-яку з них. */
+  groups?: readonly AccountGroup[];
   /** Банк і готівка — куди міг піти чи звідки міг прийти новий борг. */
   fundingAccounts?: readonly FundingAccount[];
   /**
@@ -193,8 +198,12 @@ const SECTION_PLACEHOLDER_KEYS: Record<
   debt:   'placeholderDebt',
 };
 
+/** Значення селекта «Розділ» для своєї групи. */
+const GROUP_OPTION_PREFIX = 'group:';
+
 const AccountEditSheet: React.FC<AccountEditSheetProps> = ({
   initial,
+  groups = [],
   fundingAccounts = [],
   hasOperations = false,
   onClose,
@@ -214,6 +223,22 @@ const AccountEditSheet: React.FC<AccountEditSheetProps> = ({
   const [baseAmount, setBaseAmount] = useState(() => initial.primaryAmount);
   const [currency, setCurrency] = useState<Denomination>(() => normalizeDenomination(initial.primaryCurrency));
   const [section, setSection] = useState<EditableAccount['section']>(() => initial.section);
+  // Група з рахунку лишається, навіть коли форма її ще не знає (кеш груп
+  // старший за рахунок): інакше збереження назви тихо виймало б рахунок із групи.
+  const [groupId, setGroupId] = useState<string | null>(() => initial.groupId ?? null);
+  const group = groupId ? groups.find((g) => g.id === groupId) ?? null : null;
+  // Свої групи — лише для «звичайних грошей»: крипта, акції й борг у них не лягають.
+  const groupOptions = isMoneySection(section) ? groups : [];
+  const sectionValue = group ? `${GROUP_OPTION_PREFIX}${group.id}` : section;
+  const handleSectionChange = (value: string) => {
+    if (value.startsWith(GROUP_OPTION_PREFIX)) {
+      setGroupId(value.slice(GROUP_OPTION_PREFIX.length));
+      if (!isMoneySection(section)) setSection('bank');
+      return;
+    }
+    setGroupId(null);
+    setSection(value as EditableAccount['section']);
+  };
   const [iconKey, setIconKey] = useState(() => (initial.iconKey ?? '').trim());
   const [debtDirection, setDebtDirection] = useState<'owed_to_me' | 'owed_by_me'>(
     () => (initial.debtDirection === 'owed_by_me' ? 'owed_by_me' : 'owed_to_me'),
@@ -278,6 +303,7 @@ const AccountEditSheet: React.FC<AccountEditSheetProps> = ({
         {
           ...initial,
           section,
+          groupId: isMoneySection(section) ? groupId : null,
           name: name.trim(),
           primaryAmount: n,
           primaryCurrency: currency,
@@ -390,7 +416,7 @@ const AccountEditSheet: React.FC<AccountEditSheetProps> = ({
         />
         <div className={styles.heroInfo}>
           <span className={styles.heroName}>{name.trim() || t('balance', 'accountNewTitle')}</span>
-          <span className={styles.heroCaption}>{t('balance', SECTION_LABEL_KEYS[section])}</span>
+          <span className={styles.heroCaption}>{group ? group.name : t('balance', SECTION_LABEL_KEYS[section])}</span>
         </div>
       </div>
 
@@ -436,11 +462,14 @@ const AccountEditSheet: React.FC<AccountEditSheetProps> = ({
           <span className={styles.rowLabel}>{t('accountEditor', 'fieldSection')}</span>
           <select
             className={`${styles.rowField} ${styles.rowSelect}`}
-            value={section}
-            onChange={(e) => setSection(e.target.value as EditableAccount['section'])}
+            value={sectionValue}
+            onChange={(e) => handleSectionChange(e.target.value)}
           >
             {(Object.keys(SECTION_LABEL_KEYS) as Array<EditableAccount['section']>).map((key) => (
               <option key={key} value={key}>{t('balance', SECTION_LABEL_KEYS[key])}</option>
+            ))}
+            {groupOptions.map((g) => (
+              <option key={g.id} value={`${GROUP_OPTION_PREFIX}${g.id}`}>{g.name}</option>
             ))}
           </select>
         </label>

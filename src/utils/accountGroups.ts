@@ -39,3 +39,31 @@ export const resolveAccountGroup = (
   if (!row.groupId || !isMoneySection(row.section)) return null;
   return groups.get(row.groupId) ?? null;
 };
+
+/**
+ * Розкладка рахунків гаманця: рахунки своїх груп — окремо, у порядку груп;
+ * решта лишається у вбудованих розділах. Порожніх груп у `byGroup` немає —
+ * як і порожні вбудовані розділи, гаманець їх не показує.
+ */
+export const splitByGroup = <T extends { section: string; groupId?: string | null }>(
+  rows: readonly T[],
+  groups: readonly AccountGroup[],
+): { ungrouped: T[]; byGroup: Array<{ group: AccountGroup; rows: T[] }> } => {
+  const byId = new Map(groups.map((g) => [g.id, g]));
+  const buckets = new Map<string, T[]>();
+  const ungrouped: T[] = [];
+  for (const row of rows) {
+    const group = resolveAccountGroup(row, byId);
+    if (!group) {
+      ungrouped.push(row);
+      continue;
+    }
+    const bucket = buckets.get(group.id);
+    if (bucket) bucket.push(row);
+    else buckets.set(group.id, [row]);
+  }
+  const byGroup = groups
+    .filter((g) => buckets.has(g.id))
+    .map((group) => ({ group, rows: buckets.get(group.id) ?? [] }));
+  return { ungrouped, byGroup };
+};
