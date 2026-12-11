@@ -65,6 +65,9 @@ export type Dict = {
     accountsEmptyTitle: string;
     accountsEmptyHint: string;
     accountsTotalAssets: string;
+    accountsRingShare: string;
+    accountsRingHint: string;
+    accountsRingHidden: string;
     accountTypeTitle: string;
     accountNewTitle: string;
     accountEditTitle: string;
