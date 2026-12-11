@@ -64,13 +64,6 @@ vi.mock('../context/PortfolioContext', () => ({
   }),
 }));
 
-vi.mock('../hooks/useExpenseTemplates', () => ({
-  useExpenseTemplates: () => ({
-    templates: [],
-    saveTemplate: vi.fn(),
-    deleteTemplate: vi.fn(),
-  }),
-}));
 
 vi.mock('../i18n/LanguageContext', () => ({
   useTranslation: () => ({
@@ -119,6 +112,20 @@ describe('AddTransaction', () => {
   it('prefills payment account from note query param', () => {
     renderAdd('/add?note=Shop%20Account%3A%20privat24');
     expect(screen.getByText('Privat24')).toBeTruthy();
+  });
+
+  it('keeps the note behind a button until it is asked for', () => {
+    renderAdd('/add');
+    expect(screen.queryByLabelText('addTx.note')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'addTx.addNote' }));
+    const field = screen.getByLabelText('addTx.note');
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('shows the note field straight away when there already is a note', () => {
+    renderAdd('/add?note=Coffee');
+    expect((screen.getByLabelText('addTx.note') as HTMLInputElement).value).toBe('Coffee');
+    expect(screen.queryByRole('button', { name: 'addTx.addNote' })).toBeNull();
   });
 
   it('prefills payment account from account query param', () => {

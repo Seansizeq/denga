@@ -192,6 +192,8 @@ export type Dict = {
     missingCategoryHint: string;
     /** Чіп у формі, що відкриває шторку з усіма категоріями. */
     allCategories: string;
+    /** Кнопка, що розгортає поле примітки. */
+    addNote: string;
     searchCategory: string;
     noCategoryFound: string;
     missingBothHint: string;

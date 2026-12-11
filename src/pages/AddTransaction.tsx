@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Plus } from 'lucide-react';
 import { useTransactions } from '../context/TransactionContext';
 import { usePortfolio } from '../context/PortfolioContext';
 import CategoryChips from '../components/ui/CategoryChips';
@@ -29,7 +29,6 @@ import {
 import { isAccountClosed } from '../utils/accountClosing';
 import { useDenominationRates } from '../hooks/useDenominationRates';
 import { useCategoryCatalog } from '../hooks/useCategoryCatalog';
-import { useExpenseTemplates, type ExpenseTemplate } from '../hooks/useExpenseTemplates';
 import { usePaymentAccountOptions } from '../hooks/usePaymentAccountOptions';
 import { useMissingFields } from '../hooks/useMissingFields';
 import { hapticResult } from '../utils/notify';
@@ -45,7 +44,6 @@ import { pickFrequentCategories } from '../utils/frequentCategories';
 import { resolveDebtMovementAmounts } from '../utils/debtMovement';
 import { formatCurrency } from '../utils/formatters';
 import { DebtRequestError, recordDebtMovement } from '../api/debts';
-import ExpenseTemplateBar from '../components/ExpenseTemplateBar';
 import {
   getAccountPickerGroup,
   inferAccountSectionFromKey,
@@ -73,12 +71,6 @@ const AddTransaction: React.FC = () => {
   const { t, language, locale, displayCurrency } = useTranslation();
   const [searchParams] = useSearchParams();
   const checkMissing = useMissingFields();
-  const {
-    templates,
-    saveTemplate,
-    deleteTemplate,
-    error: templateError,
-  } = useExpenseTemplates();
   const editId = searchParams.get('edit')?.trim() ?? '';
   const editingTransaction = editId ? transactions.find((tx) => tx.id === editId) : undefined;
   const isEditing = Boolean(editId);
@@ -139,6 +131,10 @@ const AddTransaction: React.FC = () => {
     if (prefillNoteRaw) return stripAccountFromNote(prefillNoteRaw);
     return '';
   });
+  // Поле примітки сховане за кнопкою, доки людина його не відкрила; примітка,
+  // що вже є (зокрема в операції, яка довантажилась на редагування), видна завжди.
+  const [noteRequested, setNoteRequested] = useState(false);
+  const noteOpen = noteRequested || note.trim() !== '';
   const [paymentAccount, setPaymentAccount] = useState<string>(initialPaymentAccount);
   const [accountSheetOpen, setAccountSheetOpen] = useState(false);
   const [categorySheetOpen, setCategorySheetOpen] = useState(false);
@@ -664,43 +660,6 @@ const AddTransaction: React.FC = () => {
     else navigate('/');
   };
 
-  const handleApplyTemplate = useCallback((tpl: ExpenseTemplate) => {
-    if (tpl.amount != null && tpl.amount > 0) setAmount(String(tpl.amount));
-    setCurrency(tpl.currency);
-    setCategoryId(tpl.categoryId);
-    if (tpl.note !== undefined) setNote(tpl.note);
-    if (tpl.account !== undefined) setPaymentAccount(tpl.account);
-    // The template carries an account, and the account carries the unit — so a
-    // template saved before this rule cannot resurrect a mismatched currency.
-    setCurrencyFollowsAccount(true);
-  }, []);
-
-  const handleSaveTemplate = useCallback((name: string) => {
-    // The bar is only rendered outside the transfer branch, so this is a
-    // belt-and-braces guard that also narrows the type for the payload.
-    if (type === 'transfer') return;
-    const numAmount = parseFloat(amount.replace(',', '.'));
-    void saveTemplate({
-      name,
-      type,
-      amount: Number.isFinite(numAmount) && numAmount > 0 ? numAmount : undefined,
-      currency,
-      categoryId,
-      note: note.trim() || undefined,
-      account: paymentAccount || undefined,
-    });
-  }, [amount, type, currency, categoryId, note, paymentAccount, saveTemplate]);
-
-  const handleDeleteTemplate = useCallback((id: string) => {
-    void deleteTemplate(id);
-  }, [deleteTemplate]);
-
-  const templateErrorText = useMemo(() => {
-    if (templateError === 'limit') return t('addTx', 'templateLimitReached');
-    if (templateError === 'save' || templateError === 'delete') return t('addTx', 'templateSyncFailed');
-    return '';
-  }, [templateError, t]);
-
   const isValid = useMemo(() => {
     if (editNotFound || managedByDebt) return false;
     const parsedAmount = parseFloat(amount.replace(',', '.'));
@@ -935,25 +894,6 @@ const AddTransaction: React.FC = () => {
             />
           </div>
 
-          <ExpenseTemplateBar
-            templates={templates}
-            currentType={type}
-            canSave={isValid && !isEditing}
-            onApply={handleApplyTemplate}
-            onDelete={handleDeleteTemplate}
-            onSave={handleSaveTemplate}
-            errorText={templateErrorText}
-            labels={{
-              title: t('addTx', 'templates'),
-              saveAsTemplate: t('addTx', 'saveAsTemplate'),
-              namePlaceholder: t('addTx', 'templateNamePlaceholder'),
-              editTemplates: t('addTx', 'editTemplates'),
-              cancelTemplate: t('addTx', 'cancelTemplate'),
-              saveTemplate: t('addTx', 'saveTemplate'),
-              deleteTemplate: (name) => t('addTx', 'deleteTemplate').replace('{name}', name),
-            }}
-          />
-
           <section className={styles.categorySection}>
             <h3 className={styles.sectionTitle}>{t('addTx', 'category')}</h3>
             {frequentCategories.length > 0 ? (
@@ -1019,17 +959,34 @@ const AddTransaction: React.FC = () => {
         </>
       )}
 
-      <section className={styles.noteSection}>
-        <h3 className={styles.sectionTitle}>{t('addTx', 'note')}</h3>
-        <input
-          type="text"
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          placeholder={t('addTx', 'notePlaceholder')}
-          className={styles.noteInput}
-          maxLength={120}
-        />
-      </section>
+      {/* Примітка потрібна рідко, тож у формі лише кнопка; поле розгортається
+          одразу, якщо примітка вже є. */}
+      {noteOpen ? (
+        <section className={styles.noteSection}>
+          <h3 className={styles.sectionTitle}>
+            <label htmlFor="add-tx-note">{t('addTx', 'note')}</label>
+          </h3>
+          <input
+            id="add-tx-note"
+            type="text"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder={t('addTx', 'notePlaceholder')}
+            className={styles.noteInput}
+            maxLength={120}
+            autoFocus={noteRequested}
+          />
+        </section>
+      ) : (
+        <button
+          type="button"
+          className={styles.noteToggle}
+          onClick={() => setNoteRequested(true)}
+        >
+          <Plus size={16} strokeWidth={2.2} aria-hidden="true" />
+          {t('addTx', 'addNote')}
+        </button>
+      )}
 
       <div className={styles.saveBarSpacer} aria-hidden="true" />
 

@@ -107,11 +107,13 @@
 }
 
 .dateInline {
+  display: flex;
+  justify-content: center;
   margin-bottom: 28px;
 }
 
 .dateInlineInput {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   padding: 8px 12px;
   background-color: var(--bg-card);
@@ -130,7 +132,7 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin-bottom: 28px;
+  margin-bottom: 24px;
 }
 
 .metaRow {
@@ -169,7 +171,7 @@
 /* Підказки під полями. Стоять упритул до полів (тим самим кроком, що між
    рядками), а відступ до примітки лишається тим самим, що й без підказок. */
 .metaHints {
-  margin: -18px 4px 28px;
+  margin: -14px 4px 24px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -585,5 +587,26 @@
 }
 
 .categorySection {
-  margin-bottom: 20px;
+  margin-bottom: 24px;
+}
+
+/* Примітка згорнута: тиха кнопка замість цілого поля. */
+.noteToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin: -8px 0 16px;
+  padding: 0 4px;
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.noteToggle:active {
+  color: var(--text-primary);
 }

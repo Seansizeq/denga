@@ -173,6 +173,7 @@ const dictionary: Dict = {
     missingAccountHint: 'Without an account this won’t change any balance.',
     missingCategoryHint: 'Pick a specific category — with “Other” your stats can’t show where the money goes.',
     allCategories: 'All',
+    addNote: 'Add a note',
     searchCategory: 'Search categories',
     noCategoryFound: 'No such category. You can add one in Settings → Categories.',
     missingBothHint: 'Without an account this won’t change any balance, and with “Other” your stats can’t show where the money goes.',
