@@ -583,3 +583,7 @@
   line-height: 1.4;
   color: var(--text-tertiary);
 }
+
+.categorySection {
+  margin-bottom: 20px;
+}

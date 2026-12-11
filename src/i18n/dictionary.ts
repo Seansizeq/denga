@@ -190,6 +190,10 @@ export type Dict = {
     hintTransferDestination: string;
     missingAccountHint: string;
     missingCategoryHint: string;
+    /** Чіп у формі, що відкриває шторку з усіма категоріями. */
+    allCategories: string;
+    searchCategory: string;
+    noCategoryFound: string;
     missingBothHint: string;
     transferRateUnavailable: string;
     transferRateEditable: string;

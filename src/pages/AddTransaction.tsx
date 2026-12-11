@@ -3,8 +3,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import { useTransactions } from '../context/TransactionContext';
 import { usePortfolio } from '../context/PortfolioContext';
-import CategoryGrid from '../components/ui/CategoryGrid';
-import BottomSheet from '../components/ui/BottomSheet';
+import CategoryChips from '../components/ui/CategoryChips';
+import CategoryPickerSheet from '../components/ui/CategoryPickerSheet';
 import OptionPickerSheet from '../components/ui/OptionPickerSheet';
 import { AccountRowAvatar, type RowIconTone } from '../components/ui/AccountRowAvatar';
 import { getCustomCategoryData, CATEGORIES } from '../constants/categories';
@@ -41,6 +41,7 @@ import {
   saveAddTransactionDefaults,
 } from '../utils/addTransactionDefaults';
 import { resolveCategoryForTypeChange } from '../utils/categoryForType';
+import { pickFrequentCategories } from '../utils/frequentCategories';
 import { resolveDebtMovementAmounts } from '../utils/debtMovement';
 import { formatCurrency } from '../utils/formatters';
 import { DebtRequestError, recordDebtMovement } from '../api/debts';
@@ -359,6 +360,19 @@ const AddTransaction: React.FC = () => {
 
   const editNotFound = isEditing && !isBootstrapping && !editingTransaction;
   const customCategoryIds = useMemo(() => customCategories.map((c) => c.id), [customCategories]);
+  // Чіпи у формі: найчастіші категорії цього типу, вибрана — завжди серед них.
+  const frequentCategories = useMemo(() => {
+    if (type === 'transfer') return [];
+    const ids = pickFrequentCategories(
+      transactions,
+      type === 'income' ? 'income' : 'expense',
+      categoryOptions.map((c) => c.id),
+      categoryId,
+    );
+    return ids
+      .map((id) => categoryOptions.find((c) => c.id === id))
+      .filter((c): c is NonNullable<typeof c> => Boolean(c));
+  }, [transactions, type, categoryOptions, categoryId]);
 
   const transferFromAccount = useMemo(
     () => portfolioAccounts.find((account) => account.key === transferFromAccountKey) ?? null,
@@ -940,6 +954,31 @@ const AddTransaction: React.FC = () => {
             }}
           />
 
+          <section className={styles.categorySection}>
+            <h3 className={styles.sectionTitle}>{t('addTx', 'category')}</h3>
+            {frequentCategories.length > 0 ? (
+              <CategoryChips
+                categories={frequentCategories}
+                selectedId={categoryId}
+                onSelect={setCategoryId}
+                onShowAll={() => setCategorySheetOpen(true)}
+                showAllLabel={t('addTx', 'allCategories')}
+                missing={missing.category}
+              />
+            ) : (
+              <button
+                type="button"
+                className={`${styles.metaRow} ${missing.category ? styles.metaRowMissing : ''}`}
+                onClick={() => setCategorySheetOpen(true)}
+              >
+                <span className={styles.metaValue}>
+                  {getCategoryDisplayName(categoryId)}
+                  <ChevronRight size={18} strokeWidth={2} className={styles.metaChevron} />
+                </span>
+              </button>
+            )}
+          </section>
+
           <div className={styles.metaList}>
             <button
               type="button"
@@ -949,17 +988,6 @@ const AddTransaction: React.FC = () => {
               <span className={styles.metaLabel}>{t('addTx', 'paymentAccount')}</span>
               <span className={styles.metaValue}>
                 {accountDisplayLabel}
-                <ChevronRight size={18} strokeWidth={2} className={styles.metaChevron} />
-              </span>
-            </button>
-            <button
-              type="button"
-              className={`${styles.metaRow} ${missing.category ? styles.metaRowMissing : ''}`}
-              onClick={() => setCategorySheetOpen(true)}
-            >
-              <span className={styles.metaLabel}>{t('addTx', 'category')}</span>
-              <span className={styles.metaValue}>
-                {getCategoryDisplayName(categoryId)}
                 <ChevronRight size={18} strokeWidth={2} className={styles.metaChevron} />
               </span>
             </button>
@@ -1095,21 +1123,20 @@ const AddTransaction: React.FC = () => {
         }}
       />
 
-      <BottomSheet
+      <CategoryPickerSheet
         open={categorySheetOpen}
         title={t('addTx', 'category')}
+        categories={categoryOptions}
+        selectedId={categoryId}
+        onSelect={(id) => {
+          setCategoryId(id);
+          setCategorySheetOpen(false);
+        }}
         onClose={() => setCategorySheetOpen(false)}
         closeLabel={t('addTx', 'cancel')}
-      >
-        <CategoryGrid
-          categories={categoryOptions}
-          selectedId={categoryId}
-          onSelect={(id) => {
-            setCategoryId(id);
-            setCategorySheetOpen(false);
-          }}
-        />
-      </BottomSheet>
+        searchPlaceholder={t('addTx', 'searchCategory')}
+        emptyText={t('addTx', 'noCategoryFound')}
+      />
     </div>
   );
 };

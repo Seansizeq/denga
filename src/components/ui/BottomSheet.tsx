@@ -40,6 +40,14 @@ const BottomSheet: React.FC<BottomSheetProps> = ({ open, title, onClose, closeLa
     return () => window.clearTimeout(id);
   }, [open, mounted]);
 
+  // Свіжий onClose без перезапуску ефекту нижче: батьки передають нову функцію
+  // на кожен рендер, і з onClose у залежностях кожна літера в полі пошуку
+  // забирала фокус на саму шторку — на телефоні ховалась клавіатура.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
   // Escape закриває, Tab не випускає фокус із шторки: поки вона відкрита,
   // фон нею перекритий, і фокус там нічого не значить.
   useEffect(() => {
@@ -49,7 +57,7 @@ const BottomSheet: React.FC<BottomSheetProps> = ({ open, title, onClose, closeLa
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (e.key !== 'Tab') return;
@@ -80,7 +88,7 @@ const BottomSheet: React.FC<BottomSheetProps> = ({ open, title, onClose, closeLa
       window.removeEventListener('keydown', onKey);
       previouslyFocused?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   // Прокрутку фону тримаємо заблокованою до кінця виходу, інакше сторінка
   // смикається під шторкою, що ще їде вниз.
