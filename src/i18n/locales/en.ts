@@ -58,6 +58,8 @@ const dictionary: Dict = {
     customGroupErrorNameTaken: 'A group with this name already exists',
     customGroupErrorLimit: 'You can have up to 20 groups',
     customGroupErrorName: 'The name must be 1 to 40 characters',
+    customGroupErrorGone: 'This group no longer exists; the account stays in its own section',
+    customGroupErrorSection: 'Only cards and cash can go into a group',
     accountNewTitle: 'New account',
     accountEditTitle: 'Edit account',
     accountColorLabel: 'Colour',

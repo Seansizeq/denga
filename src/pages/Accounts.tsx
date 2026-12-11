@@ -559,6 +559,8 @@ const Accounts: React.FC = () => {
           await refreshAccounts();
           throw new BalanceChangedError(currentAmount);
         }
+        // Групи вже немає: гаманець має перестати її пропонувати.
+        if (body?.code === 'ACCOUNT_GROUP_NOT_FOUND') await refreshAccounts();
         throw new AccountSaveError(typeof body?.code === 'string' ? body.code : '');
       }
       await refreshAccounts();

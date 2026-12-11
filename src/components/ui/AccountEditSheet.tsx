@@ -117,6 +117,8 @@ const SAVE_ERROR_KEYS: Record<
   | 'debtPaymentAccountRequired'
   | 'accountHasOperations'
   | 'goalAccountReadonly'
+  | 'customGroupErrorGone'
+  | 'customGroupErrorSection'
 > = {
   DEBT_DIRECTION_LOCKED: 'debtDirectionLocked',
   DEBT_AMOUNT_NEGATIVE: 'debtAmountNegative',
@@ -126,6 +128,9 @@ const SAVE_ERROR_KEYS: Record<
   // Видалити рахунок із операціями не можна — його закривають.
   ACCOUNT_HAS_OPERATIONS: 'accountHasOperations',
   GOAL_ACCOUNT_READONLY: 'goalAccountReadonly',
+  // Групу видалили на іншому пристрої, поки форма була відкрита.
+  ACCOUNT_GROUP_NOT_FOUND: 'customGroupErrorGone',
+  ACCOUNT_GROUP_SECTION: 'customGroupErrorSection',
 };
 
 const parseMoney = (raw: string): number | null => {
@@ -328,6 +333,8 @@ const AccountEditSheet: React.FC<AccountEditSheetProps> = ({
         );
         return;
       }
+      // Мертва група не має лишатися вибраною: наступне збереження впало б знову.
+      if (e instanceof AccountSaveError && e.code === 'ACCOUNT_GROUP_NOT_FOUND') setGroupId(null);
       const knownKey = e instanceof AccountSaveError ? SAVE_ERROR_KEYS[e.code] : undefined;
       setError(knownKey ? t('balance', knownKey) : t('addTx', 'saveFailed'));
     } finally {

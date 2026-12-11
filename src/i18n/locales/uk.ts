@@ -59,6 +59,8 @@ const dictionary: Dict = {
     customGroupErrorNameTaken: 'Група з такою назвою вже є',
     customGroupErrorLimit: 'Можна мати до 20 груп',
     customGroupErrorName: 'Назва має бути від 1 до 40 символів',
+    customGroupErrorGone: 'Цієї групи вже немає — рахунок лишиться у своєму розділі',
+    customGroupErrorSection: 'У групу можна покласти лише картку чи готівку',
     accountNewTitle: 'Новий рахунок',
     accountEditTitle: 'Редагування рахунку',
     accountColorLabel: 'Колір',

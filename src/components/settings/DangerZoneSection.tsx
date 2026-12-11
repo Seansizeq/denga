@@ -9,9 +9,11 @@ import styles from './DangerZoneSection.module.css';
  * Усе, що додаток кешує локально. Після видалення акаунта на пристрої не має
  * лишитися жодної суми — включно з кешем курсів і крипто-історії.
  */
-const LOCAL_STORAGE_KEYS = [
+export const LOCAL_STORAGE_KEYS = [
   'denga_transactions_v1',
   'denga_accounts_v1',
+  // Назви своїх груп рахунків теж людині належать.
+  'denga_account_groups_v1',
   'denga_crypto_prices_v1',
   'denga_crypto_history_v2',
   'denga_subscriptions_v1',

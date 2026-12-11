@@ -78,6 +78,8 @@ export type Dict = {
     customGroupErrorNameTaken: string;
     customGroupErrorLimit: string;
     customGroupErrorName: string;
+    customGroupErrorGone: string;
+    customGroupErrorSection: string;
     accountNewTitle: string;
     accountEditTitle: string;
     accountColorLabel: string;
