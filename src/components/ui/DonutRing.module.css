@@ -21,7 +21,6 @@
 
 .arc {
   fill: none;
-  stroke-linecap: round;
   pointer-events: stroke;
   cursor: pointer;
   transition: stroke-width 0.2s ease, opacity 0.2s ease;
