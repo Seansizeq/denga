@@ -52,3 +52,43 @@
   background: rgba(255, 107, 107, 0.14);
   color: #ff6b6b;
 }
+
+/* Своя група: плитка з олівцем у куті. Олівець — окрема кнопка поруч, а не
+   всередині плитки: кнопка в кнопці не працює ні з клавіатури, ні з читачем. */
+.tileWrap {
+  position: relative;
+  display: flex;
+}
+
+.tileWrap > .tile {
+  flex: 1;
+  min-width: 0;
+}
+
+.tileWrap .tileLabel {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tileEdit {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+}
+
+.tileAdd {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-secondary, #a0a0ab);
+  border: 1.5px dashed rgba(255, 255, 255, 0.18);
+}

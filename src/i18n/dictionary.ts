@@ -68,6 +68,16 @@ export type Dict = {
     accountsRingShare: string;
     accountsRingHidden: string;
     accountTypeTitle: string;
+    customGroupAdd: string;
+    customGroupNew: string;
+    customGroupEdit: string;
+    customGroupName: string;
+    customGroupColor: string;
+    customGroupDelete: string;
+    customGroupDeleteConfirm: string;
+    customGroupErrorNameTaken: string;
+    customGroupErrorLimit: string;
+    customGroupErrorName: string;
     accountNewTitle: string;
     accountEditTitle: string;
     accountColorLabel: string;

@@ -1,7 +1,8 @@
 import React from 'react';
-import { Banknote, Coins, CreditCard, HandCoins, TrendingUp } from 'lucide-react';
+import { Banknote, Coins, CreditCard, FolderPlus, HandCoins, Pencil, TrendingUp, Wallet } from 'lucide-react';
 import BottomSheet from './BottomSheet';
 import { useTranslation } from '../../i18n/LanguageContext';
+import type { AccountGroup } from '../../utils/accountGroups';
 import styles from './SectionPickerSheet.module.css';
 
 export type PickableSection = 'bank' | 'cash' | 'crypto' | 'stocks' | 'debt';
@@ -24,9 +25,22 @@ interface SectionPickerSheetProps {
   open: boolean;
   onClose: () => void;
   onSelect: (section: PickableSection) => void;
+  /** Свої групи: плитка кожної відкриває новий рахунок у ній. */
+  groups?: readonly AccountGroup[];
+  onSelectGroup?: (groupId: string) => void;
+  onCreateGroup?: () => void;
+  onEditGroup?: (group: AccountGroup) => void;
 }
 
-const SectionPickerSheet: React.FC<SectionPickerSheetProps> = ({ open, onClose, onSelect }) => {
+const SectionPickerSheet: React.FC<SectionPickerSheetProps> = ({
+  open,
+  onClose,
+  onSelect,
+  groups = [],
+  onSelectGroup,
+  onCreateGroup,
+  onEditGroup,
+}) => {
   const { t } = useTranslation();
 
   return (
@@ -48,6 +62,40 @@ const SectionPickerSheet: React.FC<SectionPickerSheetProps> = ({ open, onClose, 
             <span className={styles.tileLabel}>{t('balance', labelKey)}</span>
           </button>
         ))}
+        {groups.map((group) => (
+          <div key={group.id} className={styles.tileWrap}>
+            <button
+              type="button"
+              className={styles.tile}
+              style={{ background: `${group.color}24`, color: group.color }}
+              onClick={() => { onClose(); onSelectGroup?.(group.id); }}
+            >
+              <Wallet size={28} strokeWidth={1.8} aria-hidden="true" />
+              <span className={styles.tileLabel}>{group.name}</span>
+            </button>
+            {onEditGroup ? (
+              <button
+                type="button"
+                className={styles.tileEdit}
+                style={{ color: group.color }}
+                aria-label={`${t('balance', 'customGroupEdit')} ${group.name}`}
+                onClick={() => { onClose(); onEditGroup(group); }}
+              >
+                <Pencil size={14} strokeWidth={2.4} />
+              </button>
+            ) : null}
+          </div>
+        ))}
+        {onCreateGroup ? (
+          <button
+            type="button"
+            className={`${styles.tile} ${styles.tileAdd}`}
+            onClick={() => { onClose(); onCreateGroup(); }}
+          >
+            <FolderPlus size={28} strokeWidth={1.8} aria-hidden="true" />
+            <span className={styles.tileLabel}>{t('balance', 'customGroupAdd')}</span>
+          </button>
+        ) : null}
       </div>
     </BottomSheet>
   );
