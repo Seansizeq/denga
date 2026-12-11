@@ -12,6 +12,7 @@ import { usePolling } from '../hooks/usePolling';
 import { useSync } from './SyncContext';
 import type { RawAccount } from './SyncContext';
 import type { CryptoUsdHistory } from '../utils/portfolioMonthChange';
+import type { AccountGroup } from '../utils/accountGroups';
 
 /**
  * Гаманець: рахунки й ціни на крипту.
@@ -49,6 +50,8 @@ const isCryptoHistory = (v: unknown): v is CryptoUsdHistory => {
 
 interface PortfolioContextValue {
   accounts: RawAccount[];
+  /** Свої групи рахунків. */
+  accountGroups: AccountGroup[];
   /** true — останній запит рахунків не вдався, на екрані кешовані суми. */
   accountsStale: boolean;
   /** false, поки не завершився перший запит: «рахунків немає» ≠ «ще вантажимо». */
@@ -63,7 +66,7 @@ interface PortfolioContextValue {
 const PortfolioContext = createContext<PortfolioContextValue | undefined>(undefined);
 
 export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { accounts, stale: accountsStale, loaded: accountsLoaded, refresh: refreshAccounts } = useSync();
+  const { accounts, accountGroups, stale: accountsStale, loaded: accountsLoaded, refresh: refreshAccounts } = useSync();
 
   const [cryptoPrices, setCryptoPrices] = usePersistedState<CryptoPrices>(
     CRYPTO_PRICES_STORAGE_KEY,
@@ -129,6 +132,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const value = useMemo<PortfolioContextValue>(
     () => ({
       accounts,
+      accountGroups,
       accountsStale,
       accountsLoaded,
       cryptoPrices,
@@ -139,6 +143,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }),
     [
       accounts,
+      accountGroups,
       accountsStale,
       accountsLoaded,
       cryptoPrices,
