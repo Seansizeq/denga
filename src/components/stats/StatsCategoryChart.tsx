@@ -102,7 +102,11 @@ const StatsCategoryChart: React.FC<StatsCategoryChartProps> = ({
           return (
             <li
               key={row.id}
-              className={`${styles.legendItem} ${isHidden ? styles.legendItemHidden : ''}`}
+              className={[
+                styles.legendItem,
+                isHidden ? styles.legendItemHidden : '',
+                picked?.id === row.id ? styles.legendItemPicked : '',
+              ].join(' ')}
             >
               <div className={styles.legendTopRow}>
                 <button
