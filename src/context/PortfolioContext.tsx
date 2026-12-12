@@ -52,6 +52,7 @@ interface PortfolioContextValue {
   accounts: RawAccount[];
   /** Свої групи рахунків. */
   accountGroups: AccountGroup[];
+  accountSectionOrder: string[];
   /** true — останній запит рахунків не вдався, на екрані кешовані суми. */
   accountsStale: boolean;
   /** false, поки не завершився перший запит: «рахунків немає» ≠ «ще вантажимо». */
@@ -66,7 +67,7 @@ interface PortfolioContextValue {
 const PortfolioContext = createContext<PortfolioContextValue | undefined>(undefined);
 
 export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { accounts, accountGroups, stale: accountsStale, loaded: accountsLoaded, refresh: refreshAccounts } = useSync();
+  const { accounts, accountGroups, accountSectionOrder, stale: accountsStale, loaded: accountsLoaded, refresh: refreshAccounts } = useSync();
 
   const [cryptoPrices, setCryptoPrices] = usePersistedState<CryptoPrices>(
     CRYPTO_PRICES_STORAGE_KEY,
@@ -133,6 +134,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     () => ({
       accounts,
       accountGroups,
+      accountSectionOrder,
       accountsStale,
       accountsLoaded,
       cryptoPrices,
@@ -144,6 +146,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [
       accounts,
       accountGroups,
+      accountSectionOrder,
       accountsStale,
       accountsLoaded,
       cryptoPrices,

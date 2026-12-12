@@ -52,6 +52,7 @@ import {
   type AccountSection,
 } from '../utils/accountPicker';
 import { resolveAccountGroup } from '../utils/accountGroups';
+import { defaultSectionOrder, orderSections } from '../utils/accountSections';
 import styles from './AddTransaction.module.css';
 
 /**
@@ -151,7 +152,12 @@ const AddTransaction: React.FC = () => {
   const { categories: categoryOptions, customs: customCategories } = useCategoryCatalog(
     type === 'income' ? 'income' : 'expense',
   );
-  const { accounts: rawAccounts, accountGroups = [], refreshAccounts } = usePortfolio();
+  const { accounts: rawAccounts, accountGroups = [], accountSectionOrder = [], refreshAccounts } = usePortfolio();
+  // Той самий порядок розділів, що й у гаманці.
+  const sectionOrder = useMemo(
+    () => orderSections(defaultSectionOrder(accountGroups), accountSectionOrder),
+    [accountGroups, accountSectionOrder],
+  );
   const { convert, rateBetween } = useDenominationRates();
   const portfolioAccounts = useMemo<Array<{ key: string; name: string; currency: Denomination }>>(
     () => {
@@ -216,7 +222,7 @@ const AddTransaction: React.FC = () => {
         iconKey: string | null;
         name: string;
         debtDirection: 'owed_to_me' | 'owed_by_me' | null;
-        customGroup: { name: string; sortIndex: number } | null;
+        customGroup: { id: string; name: string; sortIndex: number } | null;
         sortIndex: number | undefined;
       }
     >();
@@ -242,7 +248,7 @@ const AddTransaction: React.FC = () => {
         { section, groupId: typeof r.groupId === 'string' ? r.groupId : null },
         groupsById,
       );
-      const customGroup = group ? { name: group.name, sortIndex: group.sortIndex } : null;
+      const customGroup = group ? { id: group.id, name: group.name, sortIndex: group.sortIndex } : null;
       const sortRaw = Number(r.sortIndex);
       const sortIndex = Number.isFinite(sortRaw) ? sortRaw : undefined;
       map.set(key, { iconTone, section, iconKey, name, debtDirection, customGroup, sortIndex });
@@ -352,8 +358,9 @@ const AddTransaction: React.FC = () => {
         debtDirection: accountMetaByKey.get(key)?.debtDirection ?? null,
       })),
       language,
+      sectionOrder,
     ),
-    [paymentChipOptions, accountMetaByKey, language],
+    [paymentChipOptions, accountMetaByKey, language, sectionOrder],
   );
 
   const transferAccountPickerItems = useMemo(
@@ -367,8 +374,9 @@ const AddTransaction: React.FC = () => {
         debtDirection: accountMetaByKey.get(account.key)?.debtDirection ?? null,
       })),
       language,
+      sectionOrder,
     ),
-    [portfolioAccounts, accountMetaByKey, language],
+    [portfolioAccounts, accountMetaByKey, language, sectionOrder],
   );
 
   const editNotFound = isEditing && !isBootstrapping && !editingTransaction;

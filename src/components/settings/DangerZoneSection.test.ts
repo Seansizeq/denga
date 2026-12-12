@@ -6,3 +6,9 @@ describe('DangerZoneSection', () => {
     expect(LOCAL_STORAGE_KEYS).toContain('denga_account_groups_v1');
   });
 });
+
+describe('DangerZoneSection — порядок розділів', () => {
+  it('прибирає й кеш порядку розділів', () => {
+    expect(LOCAL_STORAGE_KEYS).toContain('denga_account_section_order_v1');
+  });
+});

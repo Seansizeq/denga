@@ -14,6 +14,7 @@ export const LOCAL_STORAGE_KEYS = [
   'denga_accounts_v1',
   // Назви своїх груп рахунків теж людині належать.
   'denga_account_groups_v1',
+  'denga_account_section_order_v1',
   'denga_crypto_prices_v1',
   'denga_crypto_history_v2',
   'denga_subscriptions_v1',

@@ -103,3 +103,18 @@ describe('accountPicker не змішує розділи гаманця в од�
     expect(sortAccountPickerItems(items, 'en').map((i) => i.key)).toEqual(['mono', 'car', 'eth', 'btc', 'voo', 'lent', 'loan']);
   });
 });
+
+describe('accountPicker у порядку розділів', () => {
+  const items = [
+    { key: 'mono', label: 'Mono', section: 'bank' as const },
+    { key: 'btc', label: 'BTC', section: 'crypto' as const },
+    { key: 'voo', label: 'VOO', section: 'stocks' as const },
+    { key: 'wallet', label: 'Wallet', section: 'cash' as const },
+    { key: 'env', label: 'Env', section: 'cash' as const, customGroup: { id: 'g1', name: 'Конверти', sortIndex: 10 } },
+  ];
+
+  it('ставить групи списку туди, де стоїть перший їхній розділ', () => {
+    const order = ['stocks', 'group:g1', 'cash', 'bank', 'crypto'];
+    expect(sortAccountPickerItems(items, 'en', order).map((i) => i.key)).toEqual(['voo', 'btc', 'env', 'wallet', 'mono']);
+  });
+});

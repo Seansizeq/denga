@@ -45,6 +45,7 @@ const MAX_HISTORY_PAGES = 40;
 const BOUNDARY_PAGE_SIZE = 200;
 const ACCOUNTS_STORAGE_KEY = 'denga_accounts_v1';
 const ACCOUNT_GROUPS_STORAGE_KEY = 'denga_account_groups_v1';
+const ACCOUNT_SECTION_ORDER_STORAGE_KEY = 'denga_account_section_order_v1';
 
 export type RawAccount = Record<string, unknown>;
 
@@ -75,6 +76,7 @@ type SyncPayload = {
   transactions?: unknown;
   accounts?: unknown;
   accountGroups?: unknown;
+  accountSectionOrder?: unknown;
   hasMoreTransactions?: boolean;
 };
 
@@ -116,6 +118,8 @@ interface SyncContextValue {
   accounts: RawAccount[];
   /** Свої групи рахунків — заголовки, під якими стоять рахунки в гаманці. */
   accountGroups: AccountGroup[];
+  /** Порядок розділів гаманця, як людина його виставила; `[]` — типовий. */
+  accountSectionOrder: string[];
   /** true — останній запит не вдався, на екрані кеш. */
   stale: boolean;
   /** false, поки не завершився перший запит: «даних немає» ≠ «ще вантажимо». */
@@ -162,6 +166,11 @@ export const SyncProvider: React.FC<{ children: React.ReactNode; onReady?: () =>
     ACCOUNT_GROUPS_STORAGE_KEY,
     [],
     { validate: (v: unknown): v is AccountGroup[] => Array.isArray(v) },
+  );
+  const [accountSectionOrder, setAccountSectionOrder] = usePersistedState<string[]>(
+    ACCOUNT_SECTION_ORDER_STORAGE_KEY,
+    [],
+    { validate: (v: unknown): v is string[] => Array.isArray(v) && v.every((id) => typeof id === 'string') },
   );
   const [stale, setStale] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -315,6 +324,11 @@ export const SyncProvider: React.FC<{ children: React.ReactNode; onReady?: () =>
         setTransactions(nextTransactions);
         setAccounts(nextAccounts);
         setAccountGroups(parseAccountGroups(data.accountGroups));
+        setAccountSectionOrder(
+          Array.isArray(data.accountSectionOrder)
+            ? data.accountSectionOrder.filter((id): id is string => typeof id === 'string')
+            : [],
+        );
         setHasMoreTransactions(hasMore);
         setStale(false);
         if (!hasMore) {
@@ -343,7 +357,7 @@ export const SyncProvider: React.FC<{ children: React.ReactNode; onReady?: () =>
       if (mountedRef.current) setLoaded(true);
       notifyReady();
     }
-  }, [notifyReady, replaceOlder, restitchOlderHistory, setAccountGroups, setAccounts, setTransactions]);
+  }, [notifyReady, replaceOlder, restitchOlderHistory, setAccountGroups, setAccountSectionOrder, setAccounts, setTransactions]);
 
   useEffect(() => {
     if (!hasMoreTransactions || backfillStartedRef.current) return;
@@ -450,6 +464,7 @@ export const SyncProvider: React.FC<{ children: React.ReactNode; onReady?: () =>
       transactions: allTransactions,
       accounts,
       accountGroups,
+      accountSectionOrder,
       stale,
       loaded,
       hasMoreTransactions,
@@ -463,6 +478,7 @@ export const SyncProvider: React.FC<{ children: React.ReactNode; onReady?: () =>
       allTransactions,
       accounts,
       accountGroups,
+      accountSectionOrder,
       stale,
       loaded,
       hasMoreTransactions,
