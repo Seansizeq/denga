@@ -193,15 +193,15 @@
 .moveGroup {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin-left: 10px;
+  gap: 4px;
   flex-shrink: 0;
 }
 
+/* Порожнє місце замість відсутньої стрілки тримає стовпчик стрілок рівним. */
 .moveButton,
 .moveSpacer {
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
 }
 
 .moveButton {
