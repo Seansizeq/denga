@@ -19,8 +19,9 @@ describe('accountPicker', () => {
       'card-a',
       'card-b',
       'wallet',
-      'stock',
+      // Як у гаманці: розділ «Крипта» стоїть над «Акціями».
       'btc',
+      'stock',
       'loan-a',
       'loan-z',
     ]);
@@ -85,5 +86,20 @@ describe('accountPicker у порядку гаманця', () => {
       { key: 'cash', label: 'Cash', section: 'cash' as const, sortIndex: 5 },
     ];
     expect(sortAccountPickerItems(items, 'en').map((i) => i.key)).toEqual(['zed', 'alpha', 'no-order', 'cash']);
+  });
+});
+
+describe('accountPicker не змішує розділи гаманця в одній групі', () => {
+  it('keeps crypto before stocks, owed-to-me before owed-by-me, cards before goals', () => {
+    const items = [
+      { key: 'voo', label: 'VOO', section: 'stocks' as const, sortIndex: 10 },
+      { key: 'eth', label: 'ETH', section: 'crypto' as const, sortIndex: 10 },
+      { key: 'btc', label: 'BTC', section: 'crypto' as const, sortIndex: 20 },
+      { key: 'loan', label: 'Loan', section: 'debt' as const, debtDirection: 'owed_by_me' as const, sortIndex: 10 },
+      { key: 'lent', label: 'Lent', section: 'debt' as const, debtDirection: 'owed_to_me' as const, sortIndex: 20 },
+      { key: 'car', label: 'Car', section: 'goal' as unknown as 'bank', sortIndex: 10 },
+      { key: 'mono', label: 'Mono', section: 'bank' as const, sortIndex: 20 },
+    ];
+    expect(sortAccountPickerItems(items, 'en').map((i) => i.key)).toEqual(['mono', 'car', 'eth', 'btc', 'voo', 'lent', 'loan']);
   });
 });

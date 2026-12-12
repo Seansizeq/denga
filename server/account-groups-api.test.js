@@ -229,6 +229,17 @@ describe('порядок рахунків і груп', () => {
     expect(await keysInOrder(['Порядок А', 'Порядок Б', 'Порядок В'])).toEqual(before);
   });
 
+  it('чужий ключ після своїх — відкат уже записаного', async () => {
+    const before = await keysInOrder(['Порядок А', 'Порядок Б', 'Порядок В']);
+    const { body } = await api('GET', '/api/accounts');
+    const keyOf = (name) => body.find((row) => row.name === name).accountKey;
+    const res = await api('POST', '/api/accounts/reorder', {
+      keys: [keyOf('Порядок Б'), keyOf('Порядок А'), 'not-mine'],
+    });
+    expect(res.status).toBe(400);
+    expect(await keysInOrder(['Порядок А', 'Порядок Б', 'Порядок В'])).toEqual(before);
+  });
+
   it('дубль чи порожній список — 400', async () => {
     const { body } = await api('GET', '/api/accounts');
     const a = body.find((row) => row.name === 'Порядок А');

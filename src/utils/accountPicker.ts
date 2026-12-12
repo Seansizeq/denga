@@ -9,6 +9,8 @@ export type AccountPickerItem = {
   customGroup?: { name: string; sortIndex: number } | null;
   /** Місце в гаманці, яке людина виставила сама. Без нього — у кінець групи. */
   sortIndex?: number;
+  /** Борг: «мені винні» стоять у гаманці окремим розділом перед «я винен». */
+  debtDirection?: 'owed_to_me' | 'owed_by_me' | null;
 };
 
 const GROUP_ORDER: Record<AccountPickerGroup, number> = {
@@ -19,6 +21,18 @@ const GROUP_ORDER: Record<AccountPickerGroup, number> = {
 };
 /** Свої групи — після готівки, перед криптою. */
 const CUSTOM_GROUP_ORDER = 2;
+
+/**
+ * Одна група списку збирає кілька розділів гаманця (крипта й акції, обидва
+ * напрями боргу, картки й рахунки цілей). `sortIndex` лічиться в кожному
+ * розділі окремо, тож без цього рангу розділи перемішалися б між собою.
+ */
+const walletSectionRank = (item: AccountPickerItem): number => {
+  const section = item.section as string;
+  if (section === 'stocks') return 1;
+  if (section === 'debt') return item.debtDirection === 'owed_by_me' ? 1 : 0;
+  return section === 'bank' || section === 'cash' || section === 'crypto' ? 0 : 1;
+};
 
 const groupRank = (item: AccountPickerItem): number =>
   item.customGroup ? CUSTOM_GROUP_ORDER : GROUP_ORDER[getAccountPickerGroup(item.section)];
@@ -56,6 +70,8 @@ export const sortAccountPickerItems = <T extends AccountPickerItem>(
         || collator.compare(a.customGroup.name, b.customGroup.name);
       if (customDiff !== 0) return customDiff;
     }
+    const sectionDiff = walletSectionRank(a) - walletSectionRank(b);
+    if (sectionDiff !== 0) return sectionDiff;
     const orderDiff = (a.sortIndex ?? Infinity) - (b.sortIndex ?? Infinity);
     if (Number.isFinite(orderDiff) && orderDiff !== 0) return orderDiff;
     if (Number.isFinite(a.sortIndex ?? Infinity) !== Number.isFinite(b.sortIndex ?? Infinity)) {
