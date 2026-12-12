@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown } from 'lucide-react';
+import { useTranslation } from '../../i18n/LanguageContext';
 import { AccountRowAvatar } from './AccountRowAvatar';
 import styles from './AccountsSnapshot.module.css';
 
@@ -25,14 +26,32 @@ type AccountSection = {
   collapsible?: boolean;
   defaultOpen?: boolean;
   variant?: 'default' | 'strip';
+  /** У режимі порядку рядки цього розділу переставляються стрілками. */
+  rowsReorderable?: boolean;
+  /** Своя група: її саму можна посунути серед інших груп. */
+  movable?: { up: boolean; down: boolean };
 };
 
 interface AccountsSnapshotProps {
   sections: readonly AccountSection[];
   onRowPress?: (id: string) => void;
+  /** Режим «Порядок»: біля рядків стрілки, тап по рядку нічого не відкриває. */
+  reordering?: boolean;
+  onMoveRow?: (sectionId: string, rowId: string, delta: -1 | 1) => void;
+  onMoveSection?: (sectionId: string, delta: -1 | 1) => void;
+  /** Попередній крок ще зберігається — другий рахувався б від старого порядку. */
+  moveDisabled?: boolean;
 }
 
-const AccountsSnapshot: React.FC<AccountsSnapshotProps> = ({ sections, onRowPress }) => {
+const AccountsSnapshot: React.FC<AccountsSnapshotProps> = ({
+  sections,
+  onRowPress,
+  reordering = false,
+  onMoveRow,
+  onMoveSection,
+  moveDisabled = false,
+}) => {
+  const { t } = useTranslation();
   const initialOpen = useMemo(() => {
     const map: Record<string, boolean> = {};
     for (const s of sections) {
@@ -87,6 +106,32 @@ const AccountsSnapshot: React.FC<AccountsSnapshotProps> = ({ sections, onRowPres
                   {group.title?.trim() ? <h3 className={styles.title}>{group.title}</h3> : null}
                 </div>
                 <div className={styles.headerRight}>
+                  {reordering && group.movable ? (
+                    <span className={styles.moveGroup}>
+                      {group.movable.up ? (
+                        <button
+                          type="button"
+                          className={styles.moveButton}
+                          aria-label={`${t('balance', 'reorderUp')} ${group.title}`}
+                          disabled={moveDisabled}
+                          onClick={(e) => { e.stopPropagation(); onMoveSection?.(group.id, -1); }}
+                        >
+                          <ArrowUp size={16} strokeWidth={2.4} />
+                        </button>
+                      ) : null}
+                      {group.movable.down ? (
+                        <button
+                          type="button"
+                          className={styles.moveButton}
+                          aria-label={`${t('balance', 'reorderDown')} ${group.title}`}
+                          disabled={moveDisabled}
+                          onClick={(e) => { e.stopPropagation(); onMoveSection?.(group.id, 1); }}
+                        >
+                          <ArrowDown size={16} strokeWidth={2.4} />
+                        </button>
+                      ) : null}
+                    </span>
+                  ) : null}
                   {group.total?.trim() ? <span className={styles.total}>{group.total}</span> : null}
                   {isCollapsible ? (
                     <ChevronDown size={18} strokeWidth={2.4} className={`${styles.chevron} ${isOpen ? '' : styles.chevronClosed}`} />
@@ -102,15 +147,9 @@ const AccountsSnapshot: React.FC<AccountsSnapshotProps> = ({ sections, onRowPres
               <div className={styles.list}>
                 {group.rows.map((row, i) => {
                   const tone: RowIconTone = row.iconTone ?? 'bank';
-                  return (
-                    <button
-                      key={row.id}
-                      type="button"
-                      className={`${styles.row} ${i < 8 ? 'motion-list-item' : ''}`}
-                      style={i < 8 ? { ['--i' as string]: i } : undefined}
-                      onClick={() => onRowPress?.(row.id)}
-                      disabled={!onRowPress}
-                    >
+                  const movable = reordering && group.rowsReorderable;
+                  const content = (
+                    <>
                       <AccountRowAvatar
                         accountKey={row.id}
                         iconTone={tone}
@@ -127,6 +166,56 @@ const AccountsSnapshot: React.FC<AccountsSnapshotProps> = ({ sections, onRowPres
                       <div className={styles.right}>
                         <span className={styles.amount}>{row.amount}</span>
                       </div>
+                    </>
+                  );
+                  const rowClass = `${styles.row} ${i < 8 ? 'motion-list-item' : ''}`;
+                  const rowStyle = i < 8 ? { ['--i' as string]: i } : undefined;
+                  // У режимі порядку рядок — не кнопка: кнопки стрілок не можуть
+                  // жити всередині іншої кнопки, а тап не має відкривати форму.
+                  if (reordering) {
+                    return (
+                      <div key={row.id} data-row className={rowClass} style={rowStyle}>
+                        {content}
+                        {movable ? (
+                          <span className={styles.moveGroup}>
+                            {i > 0 ? (
+                              <button
+                                type="button"
+                                className={styles.moveButton}
+                                aria-label={t('balance', 'reorderUp')}
+                                disabled={moveDisabled}
+                                onClick={() => onMoveRow?.(group.id, row.id, -1)}
+                              >
+                                <ArrowUp size={16} strokeWidth={2.4} />
+                              </button>
+                            ) : <span className={styles.moveSpacer} />}
+                            {i < group.rows.length - 1 ? (
+                              <button
+                                type="button"
+                                className={styles.moveButton}
+                                aria-label={t('balance', 'reorderDown')}
+                                disabled={moveDisabled}
+                                onClick={() => onMoveRow?.(group.id, row.id, 1)}
+                              >
+                                <ArrowDown size={16} strokeWidth={2.4} />
+                              </button>
+                            ) : <span className={styles.moveSpacer} />}
+                          </span>
+                        ) : null}
+                      </div>
+                    );
+                  }
+                  return (
+                    <button
+                      key={row.id}
+                      type="button"
+                      data-row
+                      className={rowClass}
+                      style={rowStyle}
+                      onClick={() => onRowPress?.(row.id)}
+                      disabled={!onRowPress}
+                    >
+                      {content}
                     </button>
                   );
                 })}

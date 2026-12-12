@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus } from 'lucide-react';
+import { ArrowUpDown, Check, Plus } from 'lucide-react';
 import AccountsSnapshot from '../components/ui/AccountsSnapshot';
 import AccountEditSheet, {
   AccountSaveError,
@@ -36,6 +36,8 @@ import {
 import { useDenominationRates } from '../hooks/useDenominationRates';
 import { formatCurrency } from '../utils/formatters';
 import { isMoneyHidden } from '../utils/moneyPrivacy';
+import { moveItem } from '../utils/reorder';
+import { showAppAlert } from '../utils/notify';
 import styles from './Accounts.module.css';
 
 type PortfolioSection = 'bank' | 'cash' | 'crypto' | 'stocks' | 'debt' | 'goal';
@@ -198,6 +200,10 @@ const Accounts: React.FC = () => {
   const [debtDetailKey, setDebtDetailKey] = useState<string | null>(null);
   // Шторка своєї групи: `null` — закрита, `{ group: null }` — нова група.
   const [groupSheet, setGroupSheet] = useState<{ group: AccountGroup | null } | null>(null);
+  // Режим «Порядок»: стрілки замість відкриття рахунку. `moving` — крок ще
+  // зберігається; наступний рахувався б від старого порядку, тож чекає.
+  const [reordering, setReordering] = useState(false);
+  const [moving, setMoving] = useState(false);
 
   const allAccounts = useMemo<readonly PortfolioAccountRow[]>(
     () => accounts.map(parsePortfolioRow).filter((r): r is PortfolioAccountRow => Boolean(r)),
@@ -338,11 +344,13 @@ const Accounts: React.FC = () => {
     };
     const sumSectionFiat = (key: PortfolioSection, direction?: DebtDirection) => sumFiat(inSection(key, direction));
 
-    const groupSections = grouped.byGroup.map(({ group, rows }) => ({
+    const groupSections = grouped.byGroup.map(({ group, rows }, index, all) => ({
       id: `group:${group.id}`,
       title: group.name,
       total: sumFiat(rows),
       variant: 'strip' as const,
+      rowsReorderable: true,
+      movable: { up: index > 0, down: index < all.length - 1 },
       collapsible: true,
       defaultOpen: true,
       rows: buildRows(rows),
@@ -425,7 +433,12 @@ const Accounts: React.FC = () => {
         defaultOpen: false,
         rows: closedRows,
       },
-    ];
+    ].map((section) => ({
+      ...section,
+      // Закриті не переставляються: їх уже немає у виборі рахунку, а порядок
+      // серед них нічого б не змінив.
+      rowsReorderable: section.id !== 'closed',
+    }));
   }, [grouped, closedAccounts, t, convert, displayCurrency, locale]);
 
   const ringSegments = useMemo(() => {
@@ -592,6 +605,53 @@ const Accounts: React.FC = () => {
    * Закриття рахунку відвʼязує від нього картку банку, підписки й шаблони,
    * тож після нього свіжого списку потребує не лише гаманець.
    */
+  const sendOrder = useCallback(
+    async (url: string, body: Record<string, string[]>) => {
+      setMoving(true);
+      try {
+        const res = await apiFetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        if (!res.ok) throw new Error(`reorder ${res.status}`);
+      } catch {
+        showAppAlert(t('balance', 'reorderFailed'));
+      } finally {
+        // І після відмови: свіжий порядок з сервера прибирає те, що встигло
+        // розійтися з екраном.
+        await refreshAccounts().catch(() => undefined);
+        setMoving(false);
+      }
+    },
+    [refreshAccounts, t],
+  );
+
+  // Крок у межах того розділу, який людина бачить: вбудованого чи своєї групи.
+  const handleMoveRow = useCallback(
+    (sectionId: string, rowId: string, delta: -1 | 1) => {
+      if (moving) return;
+      const keys = sections.find((s) => s.id === sectionId)?.rows.map((r) => r.id) ?? [];
+      const next = moveItem(keys, keys.indexOf(rowId), delta);
+      if (next) void sendOrder('/api/accounts/reorder', { keys: next });
+    },
+    [moving, sections, sendOrder],
+  );
+
+  const handleMoveGroup = useCallback(
+    (sectionId: string, delta: -1 | 1) => {
+      if (moving) return;
+      // Сусід — та група, яку людина бачить поруч; порожні груп у гаманці не
+      // видно, тож вони лишаються в кінці, у своєму порядку.
+      const visible = grouped.byGroup.map(({ group }) => group.id);
+      const next = moveItem(visible, visible.indexOf(sectionId.replace(/^group:/, '')), delta);
+      if (!next) return;
+      const hidden = accountGroups.map((g) => g.id).filter((id) => !visible.includes(id));
+      void sendOrder('/api/account-groups/reorder', { ids: [...next, ...hidden] });
+    },
+    [moving, grouped, accountGroups, sendOrder],
+  );
+
   const handleSetAccountClosed = useCallback(
     async (accountKey: string, closed: boolean) => {
       const key = accountKey.trim();
@@ -613,15 +673,28 @@ const Accounts: React.FC = () => {
     <div className={styles.container}>
       <div className={styles.content}>
         <h1 className={styles.title}>{t('balance', 'moneySources')}</h1>
-        <button
-          type="button"
-          className={styles.addButton}
-          onClick={() => setPicking(true)}
-          aria-label={t('balance', 'accountsAdd')}
-        >
-          <Plus size={18} strokeWidth={2.6} />
-          <span>{t('balance', 'accountsAdd')}</span>
-        </button>
+        <div className={styles.actions}>
+          <button
+            type="button"
+            className={styles.addButton}
+            onClick={() => setPicking(true)}
+            aria-label={t('balance', 'accountsAdd')}
+          >
+            <Plus size={18} strokeWidth={2.6} />
+            <span>{t('balance', 'accountsAdd')}</span>
+          </button>
+          {portfolio.length > 0 ? (
+            <button
+              type="button"
+              className={`${styles.addButton} ${styles.orderButton}`}
+              onClick={() => setReordering((v) => !v)}
+              aria-pressed={reordering}
+            >
+              {reordering ? <Check size={18} strokeWidth={2.6} /> : <ArrowUpDown size={18} strokeWidth={2.4} />}
+              <span>{t('balance', reordering ? 'reorderDone' : 'reorderStart')}</span>
+            </button>
+          ) : null}
+        </div>
         {portfolio.length === 0 && !accountsLoaded ? (
           // Поки не прийшла перша відповідь, «рахунків немає» було б брехнею.
           <RowSkeleton count={4} />
@@ -640,7 +713,14 @@ const Accounts: React.FC = () => {
                 {t('balance', 'liabilityLineLabel')}: {formatGroupAmount(owedByMeTotal, displayCurrency, locale)}
               </p>
             )}
-            <AccountsSnapshot sections={sections.filter((s) => s.rows.length > 0)} onRowPress={handleRowPress} />
+            <AccountsSnapshot
+              sections={sections.filter((s) => s.rows.length > 0)}
+              onRowPress={handleRowPress}
+              reordering={reordering}
+              onMoveRow={handleMoveRow}
+              onMoveSection={handleMoveGroup}
+              moveDisabled={moving}
+            />
           </>
         )}
         <div className={styles.spacer} />

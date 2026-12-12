@@ -80,6 +80,11 @@ export type Dict = {
     customGroupErrorName: string;
     customGroupErrorGone: string;
     customGroupErrorSection: string;
+    reorderStart: string;
+    reorderDone: string;
+    reorderUp: string;
+    reorderDown: string;
+    reorderFailed: string;
     accountNewTitle: string;
     accountEditTitle: string;
     accountColorLabel: string;

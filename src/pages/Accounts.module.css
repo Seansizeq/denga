@@ -41,6 +41,22 @@
   transition: background-color 0.15s ease, transform 0.15s ease;
 }
 
+/* «Додати рахунок» і «Порядок» в один ряд; додавання — головна дія, ширша. */
+.actions {
+  display: flex;
+  gap: 8px;
+}
+
+.actions .addButton {
+  flex: 1 1 auto;
+  width: auto;
+}
+
+.actions .orderButton {
+  flex: 0 0 auto;
+  padding: 0 18px;
+}
+
 .addButton:hover,
 .addButton:focus-visible {
   background: rgba(255, 255, 255, 0.06);

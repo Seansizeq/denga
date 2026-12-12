@@ -188,3 +188,34 @@
   color: var(--text-primary);
   white-space: nowrap;
 }
+
+/* Режим «Порядок»: пара стрілок праворуч від суми рядка чи в заголовку групи. */
+.moveGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 10px;
+  flex-shrink: 0;
+}
+
+.moveButton,
+.moveSpacer {
+  width: 32px;
+  height: 32px;
+}
+
+.moveButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.moveButton:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
