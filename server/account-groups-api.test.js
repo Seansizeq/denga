@@ -203,3 +203,48 @@ describe('свої групи рахунків через API', () => {
     expect(res.body.code).toBe('ACCOUNT_GROUP_NAME_TAKEN');
   });
 });
+
+describe('порядок рахунків і груп', () => {
+  const keysInOrder = async (names) => {
+    const { body } = await api('GET', '/api/accounts');
+    return body.filter((row) => names.includes(row.name)).map((row) => row.name);
+  };
+
+  it('переставляє рахунки', async () => {
+    const a = await createAccount({ name: 'Порядок А', section: 'bank', primaryAmount: 0 });
+    const b = await createAccount({ name: 'Порядок Б', section: 'bank', primaryAmount: 0 });
+    const c = await createAccount({ name: 'Порядок В', section: 'bank', primaryAmount: 0 });
+    const res = await api('POST', '/api/accounts/reorder', { keys: [c.accountKey, a.accountKey, b.accountKey] });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(await keysInOrder(['Порядок А', 'Порядок Б', 'Порядок В'])).toEqual(['Порядок В', 'Порядок А', 'Порядок Б']);
+  });
+
+  it('невідомий ключ — 400, і порядок не змінився', async () => {
+    const before = await keysInOrder(['Порядок А', 'Порядок Б', 'Порядок В']);
+    const { body } = await api('GET', '/api/accounts');
+    const a = body.find((row) => row.name === 'Порядок А');
+    const res = await api('POST', '/api/accounts/reorder', { keys: ['not-mine', a.accountKey] });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('REORDER_INVALID');
+    expect(await keysInOrder(['Порядок А', 'Порядок Б', 'Порядок В'])).toEqual(before);
+  });
+
+  it('дубль чи порожній список — 400', async () => {
+    const { body } = await api('GET', '/api/accounts');
+    const a = body.find((row) => row.name === 'Порядок А');
+    expect((await api('POST', '/api/accounts/reorder', { keys: [a.accountKey, a.accountKey] })).status).toBe(400);
+    expect((await api('POST', '/api/accounts/reorder', { keys: [] })).status).toBe(400);
+  });
+
+  it('переставляє групи', async () => {
+    const g1 = (await api('POST', '/api/account-groups', { name: 'Перша група', color: TEAL })).body;
+    const g2 = (await api('POST', '/api/account-groups', { name: 'Друга група', color: TEAL })).body;
+    const res = await api('POST', '/api/account-groups/reorder', { ids: [g2.id, g1.id] });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const names = (await api('GET', '/api/account-groups')).body.map((g) => g.name).filter((n) => n.endsWith('група'));
+    expect(names).toEqual(['Друга група', 'Перша група']);
+    const bad = await api('POST', '/api/account-groups/reorder', { ids: ['nope', g1.id] });
+    expect(bad.status).toBe(400);
+    expect(bad.body.code).toBe('REORDER_INVALID');
+  });
+});

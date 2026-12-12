@@ -119,3 +119,40 @@ export const resolveGroupIdForAccount = async (db, userId, { groupId, section, c
   }
   return group.id;
 };
+
+/**
+ * Впорядкований список ключів для перестановки: непорожній, без дублів, лише
+ * рядки. Інакше — `REORDER_INVALID`, і нічого не записується.
+ */
+export const parseOrderList = (raw) => {
+  const list = Array.isArray(raw) ? raw.map((v) => (typeof v === 'string' ? v.trim() : '')) : [];
+  if (list.length === 0 || list.some((v) => !v) || new Set(list).size !== list.length) {
+    throw new AccountGroupError(400, 'REORDER_INVALID', 'order must be a non-empty list of distinct ids');
+  }
+  return list;
+};
+
+/**
+ * Ставить рядкам `sort_index = (i + 1) * 10` у даному порядку. Кожен рядок має
+ * належати людині — інакше відмова, і транзакція відкочує вже записане.
+ */
+export const reorderRows = async (tx, { table, idColumn, sortColumn, userId, ids }) => {
+  for (const [i, id] of ids.entries()) {
+    const result = await tx.run(
+      `UPDATE ${table} SET ${sortColumn} = ? WHERE user_id = ? AND ${idColumn} = ?`,
+      [(i + 1) * 10, userId, id],
+    );
+    if (!result?.changes) {
+      throw new AccountGroupError(400, 'REORDER_INVALID', 'unknown id in the order');
+    }
+  }
+};
+
+export const reorderAccountGroups = (tx, userId, rawIds) =>
+  reorderRows(tx, {
+    table: 'account_groups',
+    idColumn: 'id',
+    sortColumn: 'sort_index',
+    userId,
+    ids: parseOrderList(rawIds),
+  });

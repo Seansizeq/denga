@@ -207,6 +207,9 @@ import {
   createAccountGroup,
   deleteAccountGroup,
   listAccountGroups,
+  parseOrderList,
+  reorderAccountGroups,
+  reorderRows,
   resolveGroupIdForAccount,
   updateAccountGroup,
 } from './account-groups.js';
@@ -7370,6 +7373,25 @@ app.put('/api/account-groups/:id', handleAccountGroupWrite(200, (tx, userId, req
   updateAccountGroup(tx, userId, req.params.id, readGroupInput(req))));
 app.delete('/api/account-groups/:id', handleAccountGroupWrite(200, (tx, userId, req) =>
   deleteAccountGroup(tx, userId, req.params.id)));
+
+/**
+ * Порядок, який людина виставила стрілками: список ключів одного розділу
+ * гаманця в новому порядку. Порядок — лише показ, баланси він не чіпає.
+ */
+app.post('/api/account-groups/reorder', handleAccountGroupWrite(200, async (tx, userId, req) => {
+  await reorderAccountGroups(tx, userId, req.body?.ids);
+  return { ok: true };
+}));
+app.post('/api/accounts/reorder', handleAccountGroupWrite(200, async (tx, userId, req) => {
+  await reorderRows(tx, {
+    table: 'account_portfolio',
+    idColumn: 'account_key',
+    sortColumn: 'sort_index',
+    userId,
+    ids: parseOrderList(req.body?.keys),
+  });
+  return { ok: true };
+}));
 
 /**
  * Спільний знімок: транзакції й рахунки одним запитом, з ETag.
