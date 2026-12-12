@@ -37,6 +37,7 @@ import { useDenominationRates } from '../hooks/useDenominationRates';
 import { formatCurrency } from '../utils/formatters';
 import { isMoneyHidden } from '../utils/moneyPrivacy';
 import { moveItem } from '../utils/reorder';
+import { defaultSectionOrder, orderSections } from '../utils/accountSections';
 import { showAppAlert } from '../utils/notify';
 import styles from './Accounts.module.css';
 
@@ -192,7 +193,7 @@ const Accounts: React.FC = () => {
   const navigate = useNavigate();
   const { t, locale, displayCurrency } = useTranslation();
   const { convert } = useDenominationRates();
-  const { accounts, accountGroups, accountsLoaded, refreshAccounts } = usePortfolio();
+  const { accounts, accountGroups, accountSectionOrder, accountsLoaded, refreshAccounts } = usePortfolio();
   const { transactions, refreshTransactions } = useTransactions();
   const [picking, setPicking] = useState(false);
   const [editing, setEditing] = useState<EditableAccount | null>(null);
@@ -237,6 +238,12 @@ const Accounts: React.FC = () => {
 
   // Рахунки своїх груп стоять окремими розділами; у вбудованих — решта.
   const grouped = useMemo(() => splitByGroup(portfolio, accountGroups), [portfolio, accountGroups]);
+  // Повний порядок розділів, зокрема порожніх: людина бачить лише непорожні,
+  // але на сервер іде весь список, щоб порожні не губили свого місця.
+  const sectionOrder = useMemo(
+    () => orderSections(defaultSectionOrder(accountGroups), accountSectionOrder),
+    [accountGroups, accountSectionOrder],
+  );
   const groupsById = useMemo(() => new Map(accountGroups.map((g) => [g.id, g])), [accountGroups]);
 
   /** Новий рахунок у своїй групі — це звичайні гроші, тож тип у нього банківський. */
@@ -344,19 +351,17 @@ const Accounts: React.FC = () => {
     };
     const sumSectionFiat = (key: PortfolioSection, direction?: DebtDirection) => sumFiat(inSection(key, direction));
 
-    const groupSections = grouped.byGroup.map(({ group, rows }, index, all) => ({
+    const groupSections = grouped.byGroup.map(({ group, rows }) => ({
       id: `group:${group.id}`,
       title: group.name,
       total: sumFiat(rows),
       variant: 'strip' as const,
-      rowsReorderable: true,
-      movable: { up: index > 0, down: index < all.length - 1 },
       collapsible: true,
       defaultOpen: true,
       rows: buildRows(rows),
     }));
 
-    return [
+    const built = [
       {
         id: 'bank',
         title: t('balance', 'sectionBank'),
@@ -433,13 +438,26 @@ const Accounts: React.FC = () => {
         defaultOpen: false,
         rows: closedRows,
       },
-    ].map((section) => ({
-      ...section,
-      // Закриті не переставляються: їх уже немає у виборі рахунку, а порядок
-      // серед них нічого б не змінив.
-      rowsReorderable: section.id !== 'closed',
-    }));
-  }, [grouped, closedAccounts, t, convert, displayCurrency, locale]);
+    ];
+
+    // Розділи — у порядку, який виставила людина; «Закриті» завжди внизу й не
+    // рухаються: їх уже немає у виборі рахунку, а порядок серед них нічого б
+    // не змінив.
+    const rank = (id: string) => {
+      const i = sectionOrder.indexOf(id);
+      return i === -1 ? sectionOrder.length : i;
+    };
+    const open = built.filter((s) => s.id !== 'closed').sort((a, b) => rank(a.id) - rank(b.id));
+    const visible = open.filter((s) => s.rows.length > 0).map((s) => s.id);
+    return [
+      ...open.map((section) => ({
+        ...section,
+        rowsReorderable: true,
+        movable: { up: visible.indexOf(section.id) > 0, down: visible.indexOf(section.id) < visible.length - 1 },
+      })),
+      ...built.filter((s) => s.id === 'closed').map((section) => ({ ...section, rowsReorderable: false })),
+    ];
+  }, [grouped, closedAccounts, sectionOrder, t, convert, displayCurrency, locale]);
 
   const ringSegments = useMemo(() => {
     const sumRows = (list: readonly PortfolioAccountRow[]): number =>
@@ -460,8 +478,8 @@ const Accounts: React.FC = () => {
           ?? (s.id === 'debt-owed-to-me' ? sumNumeric('debt', 'owed_to_me') : sumNumeric(s.id as PortfolioSection)),
         color: groupTotals.get(s.id)?.group.color ?? SECTION_COLORS[s.id] ?? '#8E8E93',
       }))
-      .filter((s) => s.amount > 0)
-      .sort((a, b) => b.amount - a.amount);
+      // Без сортування за сумою: кільце йде в порядку розділів гаманця.
+      .filter((s) => s.amount > 0);
   }, [grouped, sections, convert, displayCurrency]);
 
   const owedByMeTotal = useMemo(() => {
@@ -638,18 +656,22 @@ const Accounts: React.FC = () => {
     [moving, sections, sendOrder],
   );
 
-  const handleMoveGroup = useCallback(
+  const handleMoveSection = useCallback(
     (sectionId: string, delta: -1 | 1) => {
       if (moving) return;
-      // Сусід — та група, яку людина бачить поруч; порожні груп у гаманці не
-      // видно, тож вони лишаються в кінці, у своєму порядку.
-      const visible = grouped.byGroup.map(({ group }) => group.id);
-      const next = moveItem(visible, visible.indexOf(sectionId.replace(/^group:/, '')), delta);
-      if (!next) return;
-      const hidden = accountGroups.map((g) => g.id).filter((id) => !visible.includes(id));
-      void sendOrder('/api/account-groups/reorder', { ids: [...next, ...hidden] });
+      // Сусід — розділ, який людина бачить поруч. Порожніх не видно, тож вони
+      // лишаються на своїх місцях у повному списку, а міняються лише ці двоє.
+      const visible = sections.filter((s) => s.id !== 'closed' && s.rows.length > 0).map((s) => s.id);
+      const neighbour = visible[visible.indexOf(sectionId) + delta];
+      if (!visible.includes(sectionId) || neighbour === undefined) return;
+      const next = [...sectionOrder];
+      const from = next.indexOf(sectionId);
+      const to = next.indexOf(neighbour);
+      if (from === -1 || to === -1) return;
+      [next[from], next[to]] = [next[to], next[from]];
+      void sendOrder('/api/account-sections/reorder', { ids: next });
     },
-    [moving, grouped, accountGroups, sendOrder],
+    [moving, sections, sectionOrder, sendOrder],
   );
 
   const handleSetAccountClosed = useCallback(
@@ -718,7 +740,7 @@ const Accounts: React.FC = () => {
               onRowPress={handleRowPress}
               reordering={reordering}
               onMoveRow={handleMoveRow}
-              onMoveSection={handleMoveGroup}
+              onMoveSection={handleMoveSection}
               moveDisabled={moving}
             />
           </>

@@ -24,6 +24,7 @@ const account = (accountKey: string, name: string, section: string, sortIndex: n
 const mocks = vi.hoisted(() => ({
   apiFetch: vi.fn(),
   refreshAccounts: vi.fn(async () => undefined),
+  sectionOrder: [] as string[],
 }));
 
 vi.mock('../api/client', () => ({ apiFetch: mocks.apiFetch }));
@@ -36,11 +37,13 @@ vi.mock('../context/PortfolioContext', () => ({
       account('wallet', 'Гаманець', 'cash', 10),
       account('env-a', 'Конверт А', 'cash', 20, 'g1'),
       account('env-b', 'Конверт Б', 'cash', 30, 'g1'),
+      { ...account('old', 'Старий', 'bank', 40), closedAt: '2026-01-01T00:00:00.000Z' },
     ],
     accountGroups: [
       { id: 'g1', name: 'Конверти', color: '#E86FB0', sortIndex: 10 },
       { id: 'g-empty', name: 'Порожня', color: '#2EC4B6', sortIndex: 20 },
     ],
+    accountSectionOrder: mocks.sectionOrder,
     accountsLoaded: true,
     refreshAccounts: mocks.refreshAccounts,
     cryptoPrices: {},
@@ -82,6 +85,7 @@ describe('Accounts: режим «Порядок»', () => {
   afterEach(() => {
     cleanup();
     mocks.apiFetch.mockReset();
+    mocks.sectionOrder.length = 0;
   });
 
   it('поки крок зберігається, другий тап нічого не шле', async () => {
@@ -109,5 +113,35 @@ describe('Accounts: режим «Порядок»', () => {
       </MemoryRouter>,
     );
     expect(screen.queryAllByRole('button', { name: /balance\.reorder(Up|Down)/ })).toHaveLength(0);
+  });
+
+  it('вбудований розділ рухається, і на сервер іде повний порядок', async () => {
+    mocks.apiFetch.mockResolvedValue({ ok: true, json: async () => ({ ok: true }) });
+    await renderAccounts();
+    expect(screen.queryByRole('button', { name: 'balance.reorderUp balance.sectionBank' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'balance.reorderUp balance.sectionCash' }));
+    expect(sentBodies()).toEqual([[
+      '/api/account-sections/reorder',
+      { ids: ['cash', 'bank', 'group:g1', 'group:g-empty', 'crypto', 'stocks', 'goal', 'debt-owed-to-me', 'debt-owed-by-me'] },
+    ]]);
+  });
+
+  it('сусід — видимий розділ, порожні лишаються на місці', async () => {
+    mocks.sectionOrder.push('bank', 'crypto', 'cash', 'group:g1');
+    mocks.apiFetch.mockResolvedValue({ ok: true, json: async () => ({ ok: true }) });
+    await renderAccounts();
+    await userEvent.click(screen.getByRole('button', { name: 'balance.reorderUp balance.sectionCash' }));
+    expect(sentBodies()).toEqual([[
+      '/api/account-sections/reorder',
+      { ids: ['cash', 'crypto', 'stocks', 'goal', 'debt-owed-to-me', 'debt-owed-by-me', 'bank', 'group:g1', 'group:g-empty'] },
+    ]]);
+  });
+
+  it('збережений порядок видно на екрані, «Закриті» внизу без стрілок', async () => {
+    mocks.sectionOrder.push('group:g1', 'cash', 'bank');
+    await renderAccounts();
+    const titles = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(titles).toEqual(['Конверти', 'balance.sectionCash', 'balance.sectionBank', 'balance.sectionClosed']);
+    expect(screen.queryAllByRole('button', { name: /balance\.sectionClosed/ }).filter((b) => /reorder/.test(b.getAttribute('aria-label') ?? ''))).toHaveLength(0);
   });
 });
