@@ -7,6 +7,8 @@ export type AccountPickerItem = {
   section: AccountSection;
   /** Своя група: рахунок стоїть під її назвою, між готівкою й криптою. */
   customGroup?: { name: string; sortIndex: number } | null;
+  /** Місце в гаманці, яке людина виставила сама. Без нього — у кінець групи. */
+  sortIndex?: number;
 };
 
 const GROUP_ORDER: Record<AccountPickerGroup, number> = {
@@ -53,6 +55,11 @@ export const sortAccountPickerItems = <T extends AccountPickerItem>(
       const customDiff = a.customGroup.sortIndex - b.customGroup.sortIndex
         || collator.compare(a.customGroup.name, b.customGroup.name);
       if (customDiff !== 0) return customDiff;
+    }
+    const orderDiff = (a.sortIndex ?? Infinity) - (b.sortIndex ?? Infinity);
+    if (Number.isFinite(orderDiff) && orderDiff !== 0) return orderDiff;
+    if (Number.isFinite(a.sortIndex ?? Infinity) !== Number.isFinite(b.sortIndex ?? Infinity)) {
+      return Number.isFinite(a.sortIndex ?? Infinity) ? -1 : 1;
     }
     const labelDiff = collator.compare(a.label, b.label);
     return labelDiff !== 0 ? labelDiff : a.key.localeCompare(b.key);

@@ -217,6 +217,7 @@ const AddTransaction: React.FC = () => {
         name: string;
         debtDirection: 'owed_to_me' | 'owed_by_me' | null;
         customGroup: { name: string; sortIndex: number } | null;
+        sortIndex: number | undefined;
       }
     >();
     const groupsById = new Map(accountGroups.map((g) => [g.id, g]));
@@ -242,7 +243,9 @@ const AddTransaction: React.FC = () => {
         groupsById,
       );
       const customGroup = group ? { name: group.name, sortIndex: group.sortIndex } : null;
-      map.set(key, { iconTone, section, iconKey, name, debtDirection, customGroup });
+      const sortRaw = Number(r.sortIndex);
+      const sortIndex = Number.isFinite(sortRaw) ? sortRaw : undefined;
+      map.set(key, { iconTone, section, iconKey, name, debtDirection, customGroup, sortIndex });
     }
     return map;
   }, [rawAccounts, accountGroups]);
@@ -345,6 +348,7 @@ const AddTransaction: React.FC = () => {
         label,
         section: accountMetaByKey.get(key)?.section ?? inferAccountSectionFromKey(key),
         customGroup: accountMetaByKey.get(key)?.customGroup ?? null,
+        sortIndex: accountMetaByKey.get(key)?.sortIndex,
       })),
       language,
     ),
@@ -358,6 +362,7 @@ const AddTransaction: React.FC = () => {
         label: account.name,
         section: accountMetaByKey.get(account.key)?.section ?? inferAccountSectionFromKey(account.key),
         customGroup: accountMetaByKey.get(account.key)?.customGroup ?? null,
+        sortIndex: accountMetaByKey.get(account.key)?.sortIndex,
       })),
       language,
     ),

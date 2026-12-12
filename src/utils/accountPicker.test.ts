@@ -75,3 +75,15 @@ describe('accountPicker зі своїми групами', () => {
     expect(accountPickerGroupLabel({ key: 'card', label: 'Картка', section: 'bank' }, labels)).toBe('Карти');
   });
 });
+
+describe('accountPicker у порядку гаманця', () => {
+  it('sorts by the wallet order inside a section', () => {
+    const items = [
+      { key: 'alpha', label: 'Alpha', section: 'bank' as const, sortIndex: 20 },
+      { key: 'no-order', label: 'Aaa', section: 'bank' as const },
+      { key: 'zed', label: 'Zed', section: 'bank' as const, sortIndex: 10 },
+      { key: 'cash', label: 'Cash', section: 'cash' as const, sortIndex: 5 },
+    ];
+    expect(sortAccountPickerItems(items, 'en').map((i) => i.key)).toEqual(['zed', 'alpha', 'no-order', 'cash']);
+  });
+});
