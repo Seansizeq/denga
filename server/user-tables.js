@@ -49,6 +49,7 @@ export const USER_TABLES = [
   'report_queue',
   'feature_usage',
   'account_groups',
+  'account_section_order',
   // Строго останнім. Лічильник версії ведуть тригери на `transactions` і
   // `account_portfolio`, тож видалення рядків із тих таблиць його тут-таки
   // відтворює. Прибраний раніше за них, він просто зʼявився б знову.

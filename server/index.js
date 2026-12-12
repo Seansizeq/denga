@@ -208,7 +208,9 @@ import {
   deleteAccountGroup,
   listAccountGroups,
   parseOrderList,
+  readSectionOrder,
   reorderAccountGroups,
+  saveSectionOrder,
   reorderRows,
   resolveGroupIdForAccount,
   updateAccountGroup,
@@ -7382,6 +7384,13 @@ app.post('/api/account-groups/reorder', handleAccountGroupWrite(200, async (tx, 
   await reorderAccountGroups(tx, userId, req.body?.ids);
   return { ok: true };
 }));
+app.get('/api/account-sections/order', async (req, res) => {
+  res.json(await readSectionOrder(db, req.authUserId));
+});
+app.post('/api/account-sections/reorder', handleAccountGroupWrite(200, async (tx, userId, req) => {
+  await saveSectionOrder(tx, userId, req.body?.ids);
+  return { ok: true };
+}));
 app.post('/api/accounts/reorder', handleAccountGroupWrite(200, async (tx, userId, req) => {
   await reorderRows(tx, {
     table: 'account_portfolio',
@@ -7419,13 +7428,14 @@ app.get('/api/sync', async (req, res) => {
     return;
   }
 
-  const [transactions, accounts, accountGroups] = await Promise.all([
+  const [transactions, accounts, accountGroups, accountSectionOrder] = await Promise.all([
     db.all(
       `SELECT * FROM transactions WHERE user_id = ? ${TRANSACTIONS_ORDER} LIMIT ?`,
       [userId, SYNC_TRANSACTION_LIMIT + 1],
     ),
     readAccounts(db, userId),
     listAccountGroups(db, userId),
+    readSectionOrder(db, userId),
   ]);
 
   // Просимо на один більше, ніж віддамо: так дізнаємось, чи є старіші, не
@@ -7439,6 +7449,7 @@ app.get('/api/sync', async (req, res) => {
     hasMoreTransactions: hasMore,
     accounts,
     accountGroups,
+    accountSectionOrder,
   });
 });
 

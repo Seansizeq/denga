@@ -513,3 +513,20 @@ describe('008 — свої групи рахунків', () => {
     await expect(addGroup('u2', 'g3', 'Конверти')).resolves.toBeDefined();
   });
 });
+
+describe('009 — порядок розділів гаманця', () => {
+  const accountsVersion = async (userId) =>
+    (await db.get('SELECT accounts_v AS v FROM user_data_version WHERE user_id = ?', [userId]))?.v ?? 0;
+
+  it('створює таблицю, і зміна порядку піднімає accounts_v', async () => {
+    const before = await accountsVersion('u1');
+    await db.run(
+      "INSERT INTO account_section_order (user_id, section_ids, updated_at) VALUES ('u1', '[\"cash\",\"bank\"]', ?)",
+      [now()],
+    );
+    const afterInsert = await accountsVersion('u1');
+    expect(afterInsert).toBeGreaterThan(before);
+    await db.run("UPDATE account_section_order SET section_ids = '[\"bank\"]' WHERE user_id = 'u1'");
+    expect(await accountsVersion('u1')).toBeGreaterThan(afterInsert);
+  });
+});

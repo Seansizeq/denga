@@ -518,6 +518,42 @@ export const accountGroups = {
   },
 };
 
+/**
+ * Порядок розділів гаманця, який людина виставила стрілками: вбудованих
+ * («Карти», «Готівка»…) і своїх груп разом. Один рядок на людину, список id
+ * у JSON. Порожньо — типовий порядок.
+ *
+ * Тригери піднімають `accounts_v`, щоб `/api/sync` віддав новий порядок і на
+ * іншому пристрої, а не 304.
+ */
+export const accountSectionOrder = {
+  id: '009-account-section-order',
+  run: async (tx) => {
+    await tx.exec(`
+      CREATE TABLE IF NOT EXISTS account_section_order (
+        user_id TEXT PRIMARY KEY,
+        section_ids TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`);
+    for (const [name, event, row] of [
+      ['trg_accv_section_order_insert', 'INSERT', 'NEW'],
+      ['trg_accv_section_order_update', 'UPDATE', 'NEW'],
+      ['trg_accv_section_order_delete', 'DELETE', 'OLD'],
+    ]) {
+      await tx.exec(`
+        CREATE TRIGGER IF NOT EXISTS ${name}
+        AFTER ${event} ON account_section_order
+        BEGIN
+          INSERT INTO user_data_version (user_id, transactions_v, accounts_v, updated_at)
+          VALUES (${row}.user_id, 0, 1, datetime('now'))
+          ON CONFLICT(user_id) DO UPDATE SET
+            accounts_v = accounts_v + 1,
+            updated_at = datetime('now');
+        END`);
+    }
+  },
+};
+
 export const MIGRATIONS = [
   customCategoriesUserScopedKey,
   legacyTransactionCurrencyFromNote,
@@ -527,4 +563,5 @@ export const MIGRATIONS = [
   legacyDebtSign,
   recentSubscriptionCharges,
   accountGroups,
+  accountSectionOrder,
 ];

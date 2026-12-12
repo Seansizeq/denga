@@ -259,3 +259,36 @@ describe('порядок рахунків і груп', () => {
     expect(bad.body.code).toBe('REORDER_INVALID');
   });
 });
+
+describe('порядок розділів гаманця', () => {
+  const order = async () => (await api('GET', '/api/account-sections/order')).body;
+
+  it('спочатку порожній, потім тримає збережений порядок', async () => {
+    expect(await order()).toEqual([]);
+    const res = await api('POST', '/api/account-sections/reorder', { ids: ['cash', 'bank', 'crypto'] });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(await order()).toEqual(['cash', 'bank', 'crypto']);
+    const sync = await api('GET', '/api/sync');
+    expect(sync.body.accountSectionOrder).toEqual(['cash', 'bank', 'crypto']);
+  });
+
+  it('невідомий розділ чи чужа група — 400, порядок той самий', async () => {
+    for (const ids of [['bank', 'savings'], ['bank', 'group:not-mine'], ['bank', 'bank'], []]) {
+      const res = await api('POST', '/api/account-sections/reorder', { ids });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('REORDER_INVALID');
+    }
+    expect(await order()).toEqual(['cash', 'bank', 'crypto']);
+  });
+
+  it('свої групи отримують sort_index за місцем у списку', async () => {
+    const groups = (await api('GET', '/api/account-groups')).body;
+    const [first, second] = groups;
+    const res = await api('POST', '/api/account-sections/reorder', {
+      ids: [`group:${second.id}`, 'bank', `group:${first.id}`],
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const after = (await api('GET', '/api/account-groups')).body.map((g) => g.id);
+    expect(after.indexOf(second.id)).toBeLessThan(after.indexOf(first.id));
+  });
+});

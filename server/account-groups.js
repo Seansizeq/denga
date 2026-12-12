@@ -156,3 +156,54 @@ export const reorderAccountGroups = (tx, userId, rawIds) =>
     userId,
     ids: parseOrderList(rawIds),
   });
+
+
+/** Вбудовані розділи гаманця, як їх називає клієнт (`src/utils/accountSections.ts`). */
+export const BUILTIN_SECTION_IDS = [
+  'bank',
+  'cash',
+  'crypto',
+  'stocks',
+  'goal',
+  'debt-owed-to-me',
+  'debt-owed-by-me',
+];
+
+/** Збережений порядок розділів; `[]` — людина ще нічого не рухала. */
+export const readSectionOrder = async (db, userId) => {
+  const row = await db.get('SELECT section_ids AS ids FROM account_section_order WHERE user_id = ?', [userId]);
+  try {
+    const ids = JSON.parse(row?.ids ?? '[]');
+    return Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * Повний порядок розділів. Кожен id — вбудований розділ чи своя група цієї
+ * людини. Своїм групам заодно переписується `sort_index` за їхнім місцем, щоб
+ * усе, що читає порядок груп напряму, бачило те саме.
+ */
+export const saveSectionOrder = async (tx, userId, rawIds) => {
+  const ids = parseOrderList(rawIds);
+  const groupIds = ids.filter((id) => id.startsWith('group:')).map((id) => id.slice('group:'.length));
+  const unknownBuiltin = ids.some((id) => !id.startsWith('group:') && !BUILTIN_SECTION_IDS.includes(id));
+  if (unknownBuiltin || groupIds.some((id) => !id)) {
+    throw new AccountGroupError(400, 'REORDER_INVALID', 'unknown section in the order');
+  }
+  if (groupIds.length) {
+    await reorderRows(tx, {
+      table: 'account_groups',
+      idColumn: 'id',
+      sortColumn: 'sort_index',
+      userId,
+      ids: groupIds,
+    });
+  }
+  await tx.run(
+    `INSERT INTO account_section_order (user_id, section_ids, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT(user_id) DO UPDATE SET section_ids = excluded.section_ids, updated_at = excluded.updated_at`,
+    [userId, JSON.stringify(ids), new Date().toISOString()],
+  );
+};
